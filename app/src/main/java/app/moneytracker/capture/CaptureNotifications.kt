@@ -17,7 +17,7 @@ import app.moneytracker.domain.capture.CapturedPurchase
 import app.moneytracker.domain.repository.CategoryRepository
 import app.moneytracker.domain.usecase.CaptureSuggestion
 import app.moneytracker.ui.MainActivity
-import app.moneytracker.ui.format.formatMoney
+import app.moneytracker.ui.format.formatPurchaseAmount
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
@@ -54,7 +54,7 @@ class CaptureNotifications @Inject constructor(
         )
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(context.getString(R.string.capture_notification_title, formatMoney(purchase.amount, locale), purchase.merchant))
+            .setContentTitle(context.getString(R.string.capture_notification_title, formatPurchaseAmount(purchase, locale), purchase.merchant))
             .setContentText(text)
             .setContentIntent(edit)
             .setAutoCancel(true)

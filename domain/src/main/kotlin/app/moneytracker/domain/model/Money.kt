@@ -72,13 +72,20 @@ data class Money(val minor: Long, val currency: CurrencyCode) : Comparable<Money
          * больше, чем у валюты, или целая часть длиннее [MAX_INTEGER_DIGITS]: лучше показать
          * ошибку, чем молча угадать другое число.
          */
-        fun parse(text: String, currency: CurrencyCode): Money? {
+        fun parse(text: String, currency: CurrencyCode): Money? =
+            parseMinor(text, currency.fractionDigits, currency.ambiguousGroupIsError)?.let { Money(it, currency) }
+
+        /**
+         * Тот же разбор без валюты приложения: минорные единицы при [fractionDigits] знаках после запятой.
+         * Нужен для сумм в валютах, которых нет в [CurrencyCode] (покупка за границей в уведомлении).
+         */
+        fun parseMinor(text: String, fractionDigits: Int = 2, ambiguousGroupIsError: Boolean = false): Long? {
             val body = text.filterNot { it.isWhitespace() || it == '\'' }
             if (body.isEmpty() || body.any { !it.isDigit() && it != '.' && it != ',' }) return null
 
             val separators = body.filter { it == '.' || it == ',' }
             val ambiguous = separators.length == 1 && body.length - body.indexOf(separators[0]) - 1 == 3
-            if (ambiguous && currency.ambiguousGroupIsError) return null
+            if (ambiguous && ambiguousGroupIsError) return null
             val decimal: Char? = when {
                 separators.isEmpty() -> null
                 separators.toSet().size == 2 -> separators.last()
@@ -98,9 +105,10 @@ data class Money(val minor: Long, val currency: CurrencyCode) : Comparable<Money
             if (!intValid || (intText.isEmpty() && fracText.isEmpty())) return null
 
             val value = BigDecimal("${intText.filter { it.isDigit() }.ifEmpty { "0" }}.${fracText.ifEmpty { "0" }}")
-            if (value.stripTrailingZeros().scale() > currency.fractionDigits) return null
+            if (value.stripTrailingZeros().scale() > fractionDigits) return null
             if (value.precision() - value.scale() > MAX_INTEGER_DIGITS) return null
-            return of(value, currency)
+            // Знаков не больше fractionDigits (проверено выше) — сдвиг точный, округлять нечего.
+            return value.movePointRight(fractionDigits).longValueExact()
         }
 
         /**

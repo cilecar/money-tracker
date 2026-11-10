@@ -169,4 +169,28 @@ class CaptureUseCasesTest {
         assertEquals(CaptureStatus.DISMISSED, captures.get(p.id)!!.status)
         assertTrue(expenses.items.value.isEmpty())
     }
+
+    /** Покупка в валюте, которую приложение не хранит: сумму в валюте счёта знает только пользователь. */
+    @Test
+    fun `foreign purchase waits in pending and cannot be added in one tap`() = runTest {
+        captures.rules["steam"] = 2
+        val r = capture(wallet(text = "\$4.99 with Bybit Mastercard ••1234", title = "Steam")) as CaptureResult.Captured
+        assertEquals(app.moneytracker.domain.capture.ForeignAmount("USD", 4_99), r.purchase.foreign)
+        // И категория, и счёт известны — но суммы нет.
+        assertEquals(2L, r.suggestion.categoryId)
+        assertEquals(2L, r.suggestion.accountId)
+        assertFalse(r.suggestion.canAddDirectly)
+        assertNull(confirm(r.purchase.id))
+        assertTrue(expenses.items.value.isEmpty())
+        assertEquals(CaptureStatus.PENDING, captures.get(r.purchase.id)!!.status)
+    }
+
+    @Test
+    fun `editor save confirms a foreign purchase with the typed amount`() = runTest {
+        val p = (capture(wallet(text = "\$4.99 with Bybit Mastercard ••1234", title = "Steam")) as CaptureResult.Captured).purchase
+        val id = confirm.saveEdited(p.id, ExpenseInput(amount = Money(4_60, CurrencyCode.EUR), categoryId = 1, accountId = 2, occurredAt = p.occurredAt, comment = "Steam · 4.99 USD"))
+        assertEquals(Money(4_60, CurrencyCode.EUR), expenses.get(id)!!.amount)
+        assertEquals(CaptureStatus.CONFIRMED, captures.get(p.id)!!.status)
+        assertEquals(1L, captures.rules["steam"])
+    }
 }

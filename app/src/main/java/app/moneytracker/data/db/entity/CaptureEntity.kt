@@ -28,6 +28,12 @@ data class CapturedPurchaseEntity(
     val status: String,
     @ColumnInfo(name = "expense_id") val expenseId: Long?,
     @ColumnInfo(name = "created_at") val createdAt: Instant,
+    /**
+     * Покупка в валюте, которую приложение не хранит (код ISO 4217 и сумма в сотых). Тогда amount_minor = 0:
+     * суммы в валюте приложения у покупки нет, её вводит пользователь.
+     */
+    @ColumnInfo(name = "foreign_currency") val foreignCurrency: String? = null,
+    @ColumnInfo(name = "foreign_amount_minor") val foreignAmountMinor: Long? = null,
 )
 
 /** Какую категорию пользователь выбрал для мерчанта в прошлый раз. */

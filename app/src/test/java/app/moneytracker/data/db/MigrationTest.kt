@@ -229,6 +229,29 @@ class MigrationTest {
         context.deleteDatabase(name)
     }
 
+    /** 6→7: у захваченных покупок появляется сумма в чужой валюте; уже захваченные остаются как были. */
+    @Test
+    fun migration6To7KeepsCapturedPurchases() {
+        val name = "migration-6-7-data.db"
+        helper.createDatabase(name, 6).use { db ->
+            db.execSQL(
+                "INSERT INTO captured_purchase (id, source, amount_minor, currency, merchant, merchant_key, card_suffix, occurred_at, notification_key, status, expense_id, created_at) " +
+                    "VALUES (1, 'wallet', 160000, 'RSD', 'BAKERY', 'bakery', '1234', 1000, 'k', 'PENDING', NULL, 1000)",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 7, true, Migration6To7).use { db ->
+            db.query("SELECT amount_minor, currency, foreign_currency, foreign_amount_minor FROM captured_purchase").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(160000L, c.getLong(0))
+                assertEquals("RSD", c.getString(1))
+                assertTrue(c.isNull(2))
+                assertTrue(c.isNull(3))
+                assertFalse(c.moveToNext())
+            }
+        }
+        context.deleteDatabase(name)
+    }
+
     @Test
     fun migrationPathCoversEveryOlderVersion() {
         for (from in 1..AppDatabase.VERSION) assertTrue("no path $from → ${AppDatabase.VERSION}", AppDatabase.hasMigrationPath(from, AppDatabase.VERSION))

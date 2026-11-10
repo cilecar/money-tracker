@@ -96,13 +96,13 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "money_tracker.db"
-        const val VERSION = 6
+        const val VERSION = 7
 
         /**
          * Миграции схемы, регистрируются в DataModule. Новая версия базы = миграция сюда
          * (MigrationTest прогонит её по экспортированным схемам из app/schemas).
          */
-        val MIGRATIONS: Array<Migration> = arrayOf(Migration1To2, Migration2To3, Migration3To4, Migration4To5, Migration5To6)
+        val MIGRATIONS: Array<Migration> = arrayOf(Migration1To2, Migration2To3, Migration3To4, Migration4To5, Migration5To6, Migration6To7)
 
         /** Есть ли цепочка миграций from → to. Нужна, чтобы не принять резервную копию, которую Room не откроет. */
         fun hasMigrationPath(from: Int, to: Int): Boolean {

@@ -294,3 +294,14 @@ object Migration5To6 : Migration(5, 6) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_receipt_item_article_id` ON `receipt_item` (`article_id`)")
     }
 }
+
+/**
+ * Автозахват: покупка в валюте, которую приложение не хранит (USD, HUF…), сохраняется с исходной суммой.
+ * Две необязательные колонки; у уже захваченных покупок они пустые.
+ */
+object Migration6To7 : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `captured_purchase` ADD COLUMN `foreign_currency` TEXT")
+        db.execSQL("ALTER TABLE `captured_purchase` ADD COLUMN `foreign_amount_minor` INTEGER")
+    }
+}

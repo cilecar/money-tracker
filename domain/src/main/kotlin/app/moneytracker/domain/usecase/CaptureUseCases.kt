@@ -17,9 +17,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** Что подставить при добавлении: категория по правилу мерчанта и счёт по цифрам карты. */
-data class CaptureSuggestion(val categoryId: Long?, val accountId: Long?) {
-    /** «Добавить» в один тап — только когда известно и то, и другое; иначе только «Изменить». */
-    val canAddDirectly: Boolean get() = categoryId != null && accountId != null
+data class CaptureSuggestion(
+    val categoryId: Long?,
+    val accountId: Long?,
+    /** Покупка в валюте, которую приложение не хранит: суммы нет, её вводят в редакторе. */
+    val needsAmount: Boolean = false,
+) {
+    /** «Добавить» в один тап — только когда известны категория, счёт и сумма; иначе только «Изменить». */
+    val canAddDirectly: Boolean get() = categoryId != null && accountId != null && !needsAmount
 }
 
 sealed interface CaptureResult {
@@ -41,7 +46,7 @@ class SuggestCaptureUseCase @Inject constructor(
         val accountId = purchase.cardSuffix?.let { suffix ->
             accounts.getAll(includeArchived = false).firstOrNull { it.cardSuffix == suffix }?.id
         }
-        return CaptureSuggestion(categoryId, accountId)
+        return CaptureSuggestion(categoryId, accountId, needsAmount = purchase.foreign != null)
     }
 }
 
@@ -103,6 +108,8 @@ class ConfirmCaptureUseCase @Inject constructor(
         // Повторное нажатие (уведомление ещё не успело закрыться) не создаёт второй расход.
         if (purchase.status == CaptureStatus.CONFIRMED) return@withLock purchase.expenseId
         val suggestion = suggest(purchase)
+        // Сумма в чужой валюте расходом не станет: её вводят в редакторе (saveEdited).
+        if (suggestion.needsAmount) return@withLock null
         val category = categoryId ?: suggestion.categoryId ?: return@withLock null
         val account = accountId ?: suggestion.accountId ?: return@withLock null
         val expenseId = saveExpense(

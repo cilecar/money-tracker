@@ -1,5 +1,6 @@
 package app.moneytracker.ui.format
 
+import app.moneytracker.domain.capture.CapturedPurchase
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalConfiguration
@@ -61,3 +62,7 @@ fun formatMoney(money: Money, locale: Locale, approx: Boolean = false): String {
     val number = DecimalFormat(pattern, DecimalFormatSymbols.getInstance(locale)).format(money.amount)
     return (if (approx) "≈ " else "") + number + " " + money.currency.symbol
 }
+
+/** Сумма захваченной покупки: для покупки в чужой валюте — исходная («4.99 USD»), суммы в валюте приложения у неё нет. */
+fun formatPurchaseAmount(purchase: CapturedPurchase, locale: Locale): String =
+    purchase.foreign?.text ?: formatMoney(purchase.amount, locale)

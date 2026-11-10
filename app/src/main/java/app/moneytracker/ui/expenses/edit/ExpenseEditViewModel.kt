@@ -1,6 +1,7 @@
 package app.moneytracker.ui.expenses.edit
 
 import app.moneytracker.domain.capture.CaptureStatus
+import app.moneytracker.domain.capture.CapturedPurchase
 import app.moneytracker.domain.repository.CaptureRepository
 import app.moneytracker.domain.usecase.ConfirmCaptureUseCase
 import app.moneytracker.domain.usecase.SuggestCaptureUseCase
@@ -107,6 +108,24 @@ fun ExpenseForm.withReceipt(receiptId: Long, p: ReceiptPrefill, zone: ZoneId): E
         categoryId = categoryId ?: p.categoryId,
         pendingReceiptId = receiptId,
     )
+
+/**
+ * Покупка из уведомления: сумма, мерчант (в комментарий) и время — из неё, категория и счёт — по подсказке.
+ * У покупки в чужой валюте суммы нет: форма ждёт, сколько списано в валюте счёта, а исходная сумма уходит
+ * в комментарий — по ней расход потом можно сверить с выпиской.
+ */
+fun captureForm(p: CapturedPurchase, categoryId: Long?, account: Account?, fallbackCurrency: CurrencyCode, zone: ZoneId): ExpenseForm {
+    val foreign = p.foreign
+    return ExpenseForm(
+        loaded = true,
+        amount = if (foreign == null) AmountInput.from(p.amount) else AmountInput(),
+        currency = if (foreign == null) p.amount.currency else account?.currency ?: fallbackCurrency,
+        categoryId = categoryId,
+        accountId = account?.id,
+        dateTime = LocalDateTime.ofInstant(p.occurredAt, zone),
+        comment = if (foreign == null) p.merchant else p.merchant + " · " + foreign.text,
+    )
+}
 
 fun ExpenseForm.withCurrency(new: CurrencyCode): ExpenseForm {
     if (new == currency) return this
@@ -253,7 +272,6 @@ class ExpenseEditViewModel @Inject constructor(
         if (expenseId != 0L) {
             loadExpense(expenseId)
         } else if (captureId != 0L) {
-            // Покупка из уведомления: сумма, мерчант (в комментарий) и время — из неё, категория и счёт — по подсказке.
             val p = captures.get(captureId)
             if (p == null) {
                 _events.send(ExpenseEditEvent.Close)
@@ -270,15 +288,7 @@ class ExpenseEditViewModel @Inject constructor(
             val methods = accountRepository.getAll(includeArchived = false)
             val method = methods.firstOrNull { it.id == suggestion.accountId }
                 ?: methods.firstOrNull { it.id == s.defaultAccountId } ?: methods.firstOrNull()
-            form.value = ExpenseForm(
-                loaded = true,
-                amount = AmountInput.from(p.amount),
-                currency = p.amount.currency,
-                categoryId = suggestion.categoryId,
-                accountId = method?.id,
-                dateTime = LocalDateTime.ofInstant(p.occurredAt, clock.zone),
-                comment = p.merchant,
-            )
+            form.value = captureForm(p, suggestion.categoryId, method, s.inputCurrency, clock.zone)
         } else if (receiptId != 0L && loadFromReceipt(receiptId)) {
             return
         } else {

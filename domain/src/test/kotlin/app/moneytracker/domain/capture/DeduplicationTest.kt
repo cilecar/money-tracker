@@ -61,4 +61,22 @@ class DeduplicationTest {
         // Без курсов разные валюты не сравнить — лучше показать две записи, чем потерять покупку.
         assertNull(PurchaseDeduplicator.findDuplicate(parsed(Money(10_00, CurrencyCode.EUR)), listOf(walletRsd), null))
     }
+
+    private fun parsedForeign(minor: Long, code: String = "USD", at: Instant = t0, key: String = "k-new") =
+        ParsedPurchase("wallet", ForeignAmount.PLACEHOLDER, "Steam", "1234", at, key, ForeignAmount(code, minor))
+
+    /** У покупок в чужой валюте сумма-заглушка одинаковая (ноль) — сравнивать нужно исходные суммы. */
+    @Test
+    fun `foreign purchases are compared by the original amount`() {
+        val old = CapturedPurchase.from(parsedForeign(4_99, key = "k-old"), t0).copy(id = 1)
+        assertEquals(old, PurchaseDeduplicator.findDuplicate(parsedForeign(4_99, at = t0.plusSeconds(60)), listOf(old), rates))
+        assertNull(PurchaseDeduplicator.findDuplicate(parsedForeign(9_99, at = t0.plusSeconds(60)), listOf(old), rates))
+        assertNull(PurchaseDeduplicator.findDuplicate(parsedForeign(4_99, code = "CAD", at = t0.plusSeconds(60)), listOf(old), rates))
+    }
+
+    @Test
+    fun `foreign purchase never matches one in a supported currency`() {
+        val old = captured(rsd, merchant = "Steam")
+        assertNull(PurchaseDeduplicator.findDuplicate(parsedForeign(4_99), listOf(old), rates))
+    }
 }

@@ -9,6 +9,7 @@ import app.moneytracker.data.repository.CaptureRepositoryImpl
 import app.moneytracker.data.repository.ExpenseRepositoryImpl
 import app.moneytracker.domain.capture.CaptureStatus
 import app.moneytracker.domain.capture.CapturedPurchase
+import app.moneytracker.domain.capture.ForeignAmount
 import app.moneytracker.domain.capture.ParsedPurchase
 import app.moneytracker.domain.capture.RawNotification
 import app.moneytracker.domain.model.CurrencyCode
@@ -69,6 +70,20 @@ class CaptureStorageTest {
         db.expenseDao().delete(expenseId)
         assertNull(repo.get(id)!!.expenseId)
         assertEquals(CaptureStatus.CONFIRMED, repo.get(id)!!.status)
+    }
+
+    /** Покупка в чужой валюте хранит исходную сумму: без неё в «Ожидают» была бы строка «0 RSD». */
+    @Test
+    fun foreignAmountSurvivesStorage() = runTest {
+        val t = Instant.parse("2026-10-15T16:59:31Z")
+        val foreign = ForeignAmount("USD", 4_99)
+        val id = repo.insert(
+            CapturedPurchase.from(ParsedPurchase("wallet", ForeignAmount.PLACEHOLDER, "Steam", "1234", t, "k", foreign), clock.instant()),
+        )
+        assertEquals(foreign, repo.get(id)!!.foreign)
+        assertEquals(foreign, repo.observePending().first().single().foreign)
+        // Обычная покупка — без неё.
+        assertNull(repo.get(repo.insert(purchase(t.plusSeconds(3600), "k2")))!!.foreign)
     }
 
     @Test

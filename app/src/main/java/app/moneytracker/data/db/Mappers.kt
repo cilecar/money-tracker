@@ -19,6 +19,7 @@ import app.moneytracker.data.db.entity.RefundEntity
 import app.moneytracker.data.db.entity.TransferEntity
 import app.moneytracker.domain.capture.CaptureStatus
 import app.moneytracker.domain.capture.CapturedPurchase
+import app.moneytracker.domain.capture.ForeignAmount
 import app.moneytracker.domain.model.BalanceAdjustment
 import app.moneytracker.domain.model.Category
 import app.moneytracker.domain.model.ConvertedAmounts
@@ -270,6 +271,7 @@ fun CapturedPurchaseEntity.toDomain() = CapturedPurchase(
     status = CaptureStatus.valueOf(status),
     expenseId = expenseId,
     createdAt = createdAt,
+    foreign = if (foreignCurrency != null && foreignAmountMinor != null) ForeignAmount(foreignCurrency, foreignAmountMinor) else null,
 )
 
 fun CapturedPurchase.toEntity() = CapturedPurchaseEntity(
@@ -285,6 +287,8 @@ fun CapturedPurchase.toEntity() = CapturedPurchaseEntity(
     status = status.name,
     expenseId = expenseId,
     createdAt = createdAt,
+    foreignCurrency = foreign?.currency,
+    foreignAmountMinor = foreign?.minor,
 )
 
 fun PersonEntity.toDomain() = Person(id, name, archived, sortOrder)

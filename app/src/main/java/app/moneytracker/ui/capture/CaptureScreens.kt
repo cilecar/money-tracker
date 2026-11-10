@@ -62,7 +62,7 @@ import app.moneytracker.ui.common.ComingSoon
 import app.moneytracker.ui.common.displayName
 import app.moneytracker.ui.format.currentLocale
 import app.moneytracker.ui.format.formatDateTime
-import app.moneytracker.ui.format.formatMoney
+import app.moneytracker.ui.format.formatPurchaseAmount
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -164,7 +164,7 @@ fun PendingCapturesScreen(onBack: () -> Unit, onEdit: (Long) -> Unit, viewModel:
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     ListItem(
                         leadingContent = { CategoryAvatar(item.category) },
-                        headlineContent = { Text(formatMoney(p.amount, locale) + " · " + p.merchant) },
+                        headlineContent = { Text(formatPurchaseAmount(p, locale) + " · " + p.merchant) },
                         supportingContent = {
                             Text(
                                 listOfNotNull(
