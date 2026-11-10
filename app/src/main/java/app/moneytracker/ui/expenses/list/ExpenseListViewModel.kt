@@ -1,5 +1,8 @@
 package app.moneytracker.ui.expenses.list
 
+import app.moneytracker.domain.repository.FeedRepository
+import app.moneytracker.domain.usecase.observeToday
+import java.time.Clock
 import app.moneytracker.domain.repository.CaptureRepository
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -79,6 +82,8 @@ data class ExpenseListUiState(
     val title: String? = null,
     /** Захваченные из уведомлений покупки, ждущие подтверждения. */
     val pendingCaptures: Int = 0,
+    /** Лента показывает только последние месяцы, а раньше них операции есть — кнопка «Показать более ранние». */
+    val hasEarlier: Boolean = false,
 )
 
 sealed interface ExpenseListEvent {
@@ -110,6 +115,8 @@ class ExpenseListViewModel @Inject constructor(
     private val debts: DebtRepository,
     personRepository: PersonRepository,
     private val deletePaidForMe: app.moneytracker.domain.usecase.DeletePaidForMeUseCase,
+    feed: FeedRepository,
+    clock: Clock,
 ) : ViewModel() {
 
     /**
@@ -148,11 +155,25 @@ class ExpenseListViewModel @Inject constructor(
         categories,
     ) { f, q, cats -> f.copy(query = q).withSubcategories(cats) }.distinctUntilChanged()
 
+    /** Пользователь нажал «Показать более ранние»: лента без ограничения по дате. */
+    private val showAll = MutableStateFlow(false)
+
+    /**
+     * С какой даты грузить ленту (null — всю): без условий — только последние месяцы, см.
+     * [ExpenseFilter.feedWindowStart]. Поиск и фильтры окно не трогают — они ищут по всей истории.
+     */
+    private val windowStart = combine(effectiveFilter, showAll, clock.observeToday()) { f, all, today -> f.feedWindowStart(all, today) }
+        .distinctUntilChanged()
+
+    private val hasEarlier = windowStart.flatMapLatest { start ->
+        if (start == null) flowOf(false) else feed.observeHasOperationsBefore(start)
+    }
+
     /**
      * Расходы — SQL-фильтром, остальное — тем же фильтром в Kotlin (этого немного). Доли берём за весь
      * диапазон: [ExpenseSections] и [Total.spending] сами оставят только доли расходов из выборки.
      */
-    private val filtered = effectiveFilter.flatMapLatest { f ->
+    private val filtered = combine(effectiveFilter, windowStart) { f, start -> if (start != null) f.copy(from = start) else f }.flatMapLatest { f ->
         val debtOps = combine(
             debts.observeSharesBetween(f.from, f.to),
             debts.observePaidForMeBetween(f.from, f.to).map { list -> list.filter(f::matches) },
@@ -213,7 +234,7 @@ class ExpenseListViewModel @Inject constructor(
         )
     }
 
-    val state: StateFlow<ExpenseListUiState> = combine(baseState, pending) { s, n -> s.copy(pendingCaptures = n) }
+    val state: StateFlow<ExpenseListUiState> = combine(baseState, pending, hasEarlier) { s, n, earlier -> s.copy(pendingCaptures = n, hasEarlier = earlier) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ExpenseListUiState())
 
     private fun titleFor(cats: List<Category>, methods: List<Account>): String? {
@@ -232,6 +253,10 @@ class ExpenseListViewModel @Inject constructor(
 
     fun setFilter(newFilter: ExpenseFilter) {
         filter.value = newFilter
+    }
+
+    fun showEarlier() {
+        showAll.value = true
     }
 
     fun clearFilter() {

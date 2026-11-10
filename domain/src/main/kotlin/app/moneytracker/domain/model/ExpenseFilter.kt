@@ -96,10 +96,22 @@ data class ExpenseFilter(
         return true
     }
 
+    /**
+     * С какой даты показывать ленту. Без условий — последние [FEED_WINDOW_MONTHS] месяца: вся история разом
+     * со временем тормозит список. null — без ограничения: поиск и фильтры ищут по всей истории,
+     * а [showAll] — пользователь нажал «Показать более ранние».
+     */
+    fun feedWindowStart(showAll: Boolean, today: LocalDate): LocalDate? =
+        if (isEmpty && !showAll) today.minusMonths(FEED_WINDOW_MONTHS) else null
+
     /** Добавляет к выбранным категориям их подкатегории. */
     fun withSubcategories(all: List<Category>): ExpenseFilter {
         if (categoryIds.isEmpty()) return this
         val children = all.filter { it.parentId in categoryIds }.map { it.id }
         return copy(categoryIds = categoryIds + children)
+    }
+
+    companion object {
+        const val FEED_WINDOW_MONTHS = 3L
     }
 }

@@ -1,5 +1,7 @@
 package app.moneytracker.di
 
+import app.moneytracker.data.repository.FeedRepositoryImpl
+import app.moneytracker.domain.repository.FeedRepository
 import app.moneytracker.data.prefs.SettingsRepositoryImpl
 import app.moneytracker.data.io.DataTransferImpl
 import app.moneytracker.data.repository.BudgetRepositoryImpl
@@ -68,6 +70,7 @@ interface RepositoryModule {
     @Binds @Singleton fun persons(impl: PersonRepositoryImpl): PersonRepository
     @Binds @Singleton fun debts(impl: DebtRepositoryImpl): DebtRepository
     @Binds @Singleton fun receipts(impl: ReceiptRepositoryImpl): ReceiptRepository
+    @Binds @Singleton fun feed(impl: FeedRepositoryImpl): FeedRepository
     @Binds fun receiptSource(impl: SufClient): ReceiptSource
     @Binds fun receiptSync(impl: RatesSyncScheduler): ReceiptSyncScheduler
 }

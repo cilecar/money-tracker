@@ -10,6 +10,7 @@ import app.moneytracker.data.db.dao.CategoryDao
 import app.moneytracker.data.db.dao.ExchangeRateDao
 import app.moneytracker.data.db.dao.DebtDao
 import app.moneytracker.data.db.dao.ExpenseDao
+import app.moneytracker.data.db.dao.FeedDao
 import app.moneytracker.data.db.dao.PersonDao
 import app.moneytracker.data.db.dao.IncomeCategoryDao
 import app.moneytracker.data.db.dao.IncomeDao
@@ -93,6 +94,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun personDao(): PersonDao
     abstract fun debtDao(): DebtDao
     abstract fun receiptDao(): ReceiptDao
+    abstract fun feedDao(): FeedDao
 
     companion object {
         const val NAME = "money_tracker.db"

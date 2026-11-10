@@ -16,6 +16,7 @@ import app.moneytracker.data.db.dao.CategoryDao
 import app.moneytracker.data.db.dao.ExchangeRateDao
 import app.moneytracker.data.db.dao.DebtDao
 import app.moneytracker.data.db.dao.ExpenseDao
+import app.moneytracker.data.db.dao.FeedDao
 import app.moneytracker.data.db.dao.PersonDao
 import app.moneytracker.data.db.dao.IncomeCategoryDao
 import app.moneytracker.data.db.dao.IncomeDao
@@ -56,6 +57,7 @@ object DataModule {
     @Provides fun personDao(db: AppDatabase): PersonDao = db.personDao()
     @Provides fun debtDao(db: AppDatabase): DebtDao = db.debtDao()
     @Provides fun receiptDao(db: AppDatabase): ReceiptDao = db.receiptDao()
+    @Provides fun feedDao(db: AppDatabase): FeedDao = db.feedDao()
 
     @Provides
     @Singleton

@@ -60,6 +60,7 @@ import androidx.compose.material3.SwipeToDismissBoxDefaults
 import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -209,7 +210,14 @@ fun ExpenseListScreen(
             if (state.sections.isEmpty()) {
                 item(key = "empty") {
                     ComingSoon(
-                        stringResource(if (state.filteredTotal != null) R.string.expenses_not_found else R.string.expenses_empty),
+                        stringResource(
+                            when {
+                                state.filteredTotal != null -> R.string.expenses_not_found
+                                // Операции есть, но раньше окна ленты — «пока нет расходов» было бы неправдой.
+                                state.hasEarlier -> R.string.expenses_empty_recent
+                                else -> R.string.expenses_empty
+                            },
+                        ),
                         Modifier.padding(top = 48.dp),
                     )
                 }
@@ -245,6 +253,13 @@ fun ExpenseListScreen(
                         }
                         // Погашение отменяется на карточке человека — свайпом его не удалить.
                         is SettlementItem -> SettlementRow(item, onClick = { onOpenPerson(item.debt.personId) })
+                    }
+                }
+            }
+            if (state.hasEarlier) {
+                item(key = "earlier") {
+                    TextButton(onClick = viewModel::showEarlier, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text(stringResource(R.string.expenses_show_earlier))
                     }
                 }
             }

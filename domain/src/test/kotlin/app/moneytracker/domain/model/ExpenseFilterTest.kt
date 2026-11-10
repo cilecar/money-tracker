@@ -1,6 +1,7 @@
 package app.moneytracker.domain.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,5 +66,21 @@ class ExpenseFilterTest {
         assertFalse(ExpenseFilter(categoryIds = setOf(2)).matches(settled))
         assertTrue(ExpenseFilter(from = LocalDate.of(2026, 10, 14)).matches(settled))
         assertFalse(ExpenseFilter(to = LocalDate.of(2026, 10, 13)).matches(settled))
+    }
+
+    /** Лента без условий показывает последние три месяца: вся история разом со временем тормозит. */
+    @Test
+    fun `feed without conditions starts three months back`() {
+        val today = LocalDate.of(2026, 11, 10)
+        assertEquals(LocalDate.of(2026, 8, 10), ExpenseFilter().feedWindowStart(showAll = false, today = today))
+    }
+
+    @Test
+    fun `search, filters and show-all look through the whole history`() {
+        val today = LocalDate.of(2026, 11, 10)
+        assertNull(ExpenseFilter().feedWindowStart(showAll = true, today = today))
+        assertNull(ExpenseFilter(query = "кофе").feedWindowStart(showAll = false, today = today))
+        assertNull(ExpenseFilter(categoryIds = setOf(1)).feedWindowStart(showAll = false, today = today))
+        assertNull(ExpenseFilter(to = today).feedWindowStart(showAll = false, today = today))
     }
 }

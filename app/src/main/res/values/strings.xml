@@ -72,6 +72,8 @@
     <!-- Список расходов -->
     <string name="expenses_empty">Пока нет расходов.\nНажмите «+», чтобы добавить первый.</string>
     <string name="expenses_not_found">Ничего не найдено</string>
+    <string name="expenses_show_earlier">Показать более ранние</string>
+    <string name="expenses_empty_recent">За последние три месяца операций нет</string>
     <string name="expense_deleted">Расход удалён</string>
     <string name="search_hint">Комментарий или тег</string>
     <string name="day_today">Сегодня</string>

@@ -66,6 +66,8 @@
 
     <string name="expenses_empty">No expenses yet.\nTap “+” to add the first one.</string>
     <string name="expenses_not_found">Nothing found</string>
+    <string name="expenses_show_earlier">Show earlier</string>
+    <string name="expenses_empty_recent">No operations in the last three months</string>
     <string name="expense_deleted">Expense deleted</string>
     <string name="search_hint">Comment or tag</string>
     <string name="day_today">Today</string>
