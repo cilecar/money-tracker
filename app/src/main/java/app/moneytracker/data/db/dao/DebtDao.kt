@@ -57,9 +57,6 @@ abstract class DebtDao {
     @Query("$SHARE_ROW WHERE s.expense_id = :expenseId ORDER BY s.id")
     abstract suspend fun sharesForExpense(expenseId: Long): List<ShareRow>
 
-    @Query("$SHARE_ROW WHERE s.expense_id = :expenseId ORDER BY s.id")
-    abstract fun observeSharesForExpense(expenseId: Long): Flow<List<ShareRow>>
-
     /** Границы — epochDay даты **расхода**; без границы — Long.MIN_VALUE / Long.MAX_VALUE. */
     @Query("$SHARE_ROW WHERE e.local_date BETWEEN :from AND :to ORDER BY s.id")
     abstract fun observeSharesBetween(from: Long, to: Long): Flow<List<ShareRow>>

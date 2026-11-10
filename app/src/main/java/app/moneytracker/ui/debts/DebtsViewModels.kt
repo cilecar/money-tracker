@@ -172,7 +172,4 @@ class PersonDebtsViewModel @Inject constructor(
     )
 }
 
-/** Знак суммы для строки долга: «мне должны» — плюс. */
-fun Debt.signed(): Money = if (ref.direction == app.moneytracker.domain.model.DebtDirection.OWED_TO_ME) amount else -amount
-
 private const val TAG = "PersonDebts"

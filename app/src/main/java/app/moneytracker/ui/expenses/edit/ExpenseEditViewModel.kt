@@ -205,9 +205,6 @@ data class ExpenseEditUiState(
     val canSave: Boolean get() = form.loaded && !form.saving && !form.scanningReceipt && !form.amount.isEmpty &&
         form.amount.toMoney(form.currency).minor > 0 && form.categoryId != null && form.accountId != null && shareError == null &&
         charged?.invalid != true
-
-    /** Погашенная доля держит валюту расхода: деньги за неё уже пришли. */
-    val currencyLocked: Boolean get() = form.shares.any { it.settled }
 }
 
 sealed interface ExpenseEditEvent {

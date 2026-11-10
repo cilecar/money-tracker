@@ -51,9 +51,6 @@ class DebtRepositoryImpl @Inject constructor(
     override suspend fun getSharesForExpense(expenseId: Long): List<ExpenseShare> =
         dao.sharesForExpense(expenseId).map { it.toDomain() }
 
-    override fun observeSharesForExpense(expenseId: Long): Flow<List<ExpenseShare>> =
-        dao.observeSharesForExpense(expenseId).map { list -> list.map { it.toDomain() } }
-
     override fun observeSharesBetween(from: LocalDate?, to: LocalDate?): Flow<List<ExpenseShare>> =
         dao.observeSharesBetween(from.dayOr(Long.MIN_VALUE), to.dayOr(Long.MAX_VALUE)).map { list -> list.map { it.toDomain() } }
 

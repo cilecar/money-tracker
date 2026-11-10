@@ -20,8 +20,6 @@ data class ExpenseDetails(
 
 /** Итог с учётом операций без курса: они не входят в [total], а считаются отдельно. */
 data class Total(val total: Money, val withoutRates: Int) {
-    operator fun minus(other: Total) = Total(total - other.total, withoutRates + other.withoutRates)
-
     companion object {
         fun of(items: Iterable<RatedAmount>, currency: CurrencyCode): Total {
             var sum = Money.zero(currency)

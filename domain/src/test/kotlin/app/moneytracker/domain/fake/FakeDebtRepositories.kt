@@ -41,7 +41,6 @@ class FakeDebtRepository(private val expenses: FakeExpenseRepository) : DebtRepo
     private var nextId = 1L
 
     override suspend fun getSharesForExpense(expenseId: Long) = expenses.shares.value.values.filter { it.expenseId == expenseId }
-    override fun observeSharesForExpense(expenseId: Long) = expenses.shares.map { m -> m.values.filter { it.expenseId == expenseId } }
     override fun observeSharesBetween(from: LocalDate?, to: LocalDate?): Flow<List<ExpenseShare>> =
         combine(expenses.items, expenses.shares) { e, s -> s.values.filter { e[it.expenseId]?.localDate?.within(from, to) == true } }
 

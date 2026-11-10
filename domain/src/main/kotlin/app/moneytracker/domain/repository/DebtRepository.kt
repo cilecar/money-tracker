@@ -28,8 +28,6 @@ interface PersonRepository {
 interface DebtRepository {
     suspend fun getSharesForExpense(expenseId: Long): List<ExpenseShare>
 
-    fun observeSharesForExpense(expenseId: Long): Flow<List<ExpenseShare>>
-
     /** Доли расходов с localDate **расхода** в [from, to] (null — без границы): доля относится к дню покупки. */
     fun observeSharesBetween(from: LocalDate?, to: LocalDate?): Flow<List<ExpenseShare>>
 
