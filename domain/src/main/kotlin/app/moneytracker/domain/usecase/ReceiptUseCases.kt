@@ -74,9 +74,16 @@ class IntakeReceiptUseCase @Inject constructor(
             FiscalLinkResult.Unsupported -> return IntakeResult.Unsupported
             is FiscalLinkResult.Ok -> parsed.link
         }
-        receipts.findByInvoice(link.invoiceNumber)?.let { return IntakeResult.Duplicate(it.id, it.expenseId) }
-        val id = receipts.insertPending(link, clock.instant())
-            ?: receipts.findByInvoice(link.invoiceNumber)!!.let { return IntakeResult.Duplicate(it.id, it.expenseId) }
+        // insertPending == null — чек с этим номером добавили параллельно: тогда он найдётся как дубль.
+        // Если его успели удалить между неудачной вставкой и поиском, пробуем вставить снова.
+        repeat(INSERT_ATTEMPTS) {
+            receipts.findByInvoice(link.invoiceNumber)?.let { return IntakeResult.Duplicate(it.id, it.expenseId) }
+            receipts.insertPending(link, clock.instant())?.let { return loadAdded(it, fetchTimeout) }
+        }
+        error("Receipt ${link.invoiceNumber}: insert keeps failing but no duplicate is found")
+    }
+
+    private suspend fun loadAdded(id: Long, fetchTimeout: Duration): IntakeResult.Added {
         var outcome: LoadOutcome? = null
         try {
             outcome = withTimeoutOrNull(fetchTimeout.toMillis()) { load(id) }
@@ -85,6 +92,10 @@ class IntakeReceiptUseCase @Inject constructor(
             if (outcome == null || outcome == LoadOutcome.UNAVAILABLE) sync.syncReceiptsWhenOnline()
         }
         return IntakeResult.Added(id, outcome == LoadOutcome.LOADED)
+    }
+
+    private companion object {
+        const val INSERT_ATTEMPTS = 3
     }
 }
 

@@ -140,8 +140,9 @@ fun AnalyticsScreen(
                 TextButton(
                     enabled = picker.selectedStartDateMillis != null,
                     onClick = {
-                        val from = picker.selectedStartDateMillis!!.toUtcDate()
-                        viewModel.setCustom(from, picker.selectedEndDateMillis?.toUtcDate() ?: from)
+                        picker.selectedStartDateMillis?.toUtcDate()?.let { from ->
+                            viewModel.setCustom(from, picker.selectedEndDateMillis?.toUtcDate() ?: from)
+                        }
                         rangeOpen = false
                     },
                 ) { Text(stringResource(android.R.string.ok)) }

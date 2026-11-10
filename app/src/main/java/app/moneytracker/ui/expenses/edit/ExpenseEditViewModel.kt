@@ -492,6 +492,8 @@ class ExpenseEditViewModel @Inject constructor(
         val current = state.value ?: return
         if (!current.canSave) return
         val f = form.value
+        val categoryId = f.categoryId ?: return
+        val accountId = f.accountId ?: return
         form.update { it.copy(saving = true) }
         viewModelScope.launch {
             // Время не трогали — сохраняем исходный Instant с секундами, чтобы не «сдвинуть» расход.
@@ -507,8 +509,8 @@ class ExpenseEditViewModel @Inject constructor(
                 // original — и при открытии по id, и для уже подтверждённой покупки.
                 id = original?.id ?: 0L,
                 amount = f.amount.toMoney(f.currency),
-                categoryId = f.categoryId!!,
-                accountId = f.accountId!!,
+                categoryId = categoryId,
+                accountId = accountId,
                 occurredAt = occurredAt,
                 comment = f.comment,
                 // Недописанный тег в поле тоже сохраняем — иначе он молча потеряется.

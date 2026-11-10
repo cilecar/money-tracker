@@ -128,6 +128,22 @@ class ReceiptUseCasesTest {
         assertEquals(1, source.calls)
     }
 
+    /**
+     * Вставка не прошла (чек с этим номером добавили параллельно), а к повторному поиску его уже удалили.
+     * Раньше здесь был `!!` — падение; теперь чек просто добавляется.
+     */
+    @Test
+    fun `receipt deleted between the failed insert and the lookup is added again`() = runTest {
+        var failNext = true
+        val racy = object : app.moneytracker.domain.repository.ReceiptRepository by receipts {
+            override suspend fun insertPending(link: FiscalLink, now: Instant): Long? =
+                if (failNext) null.also { failNext = false } else receipts.insertPending(link, now)
+        }
+        val r = IntakeReceiptUseCase(racy, LoadReceiptUseCase(racy, source), sync, clock)(LIDL_URL)
+        assertTrue(r is IntakeResult.Added)
+        assertEquals(1, receipts.receipts.value.size)
+    }
+
     @Test
     fun `not fiscal and unsupported are passed through without insert`() = runTest {
         assertEquals(IntakeResult.NotFiscal, intake("https://example.com"))

@@ -110,12 +110,13 @@ class CategoryEditViewModel @Inject constructor(
         val s = _state.value
         val original = s.original
         // Имя не меняли (совпадает с переводом) — оставляем defaultKey, чтобы название следовало за языком.
-        val keepKey = original?.defaultKey != null &&
-            CategoryRules.sameName(s.name, defaultNames.resolve(original.defaultKey, original.name))
+        val kept = original?.takeIf {
+            it.defaultKey != null && CategoryRules.sameName(s.name, defaultNames.resolve(it.defaultKey, it.name))
+        }
         val category = Category(
             id = original?.id ?: 0,
-            name = if (keepKey) original!!.name else s.name,
-            defaultKey = if (keepKey) original!!.defaultKey else null,
+            name = kept?.name ?: s.name,
+            defaultKey = kept?.defaultKey,
             iconKey = s.iconKey,
             color = s.color,
             parentId = s.parentId,

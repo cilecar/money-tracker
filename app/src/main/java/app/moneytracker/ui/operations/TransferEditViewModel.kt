@@ -182,8 +182,8 @@ class TransferEditViewModel @Inject constructor(
         val s = state.value ?: return
         if (!s.canSave) return
         val f = s.form
-        val from = s.from!!
-        val to = s.to!!
+        val from = s.from ?: return
+        val to = s.to ?: return
         form.update { it.copy(saving = true) }
         viewModelScope.launch {
             val result = saveTransfer(

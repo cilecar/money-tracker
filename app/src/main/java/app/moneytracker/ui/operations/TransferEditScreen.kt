@@ -62,11 +62,13 @@ fun TransferEditScreen(
         AccountChips(s.accounts, f.toAccountId, viewModel::onTo)
         AmountField(f.toAmount, s.to?.currency, "+", f.active == TransferField.TO, IncomeColor) { viewModel.onField(TransferField.TO) }
 
-        if (s.isExchange) {
+        val fromCurrency = s.from?.currency
+        val toCurrency = s.to?.currency
+        if (s.isExchange && fromCurrency != null && toCurrency != null) {
             // Курс показываем в направлении, где он ≥ 1: «1 € = 116.5 RSD», а не «1 RSD = 0.0086 €».
             val invert = (s.actualRate ?: s.apiRate)?.let { it < BigDecimal.ONE } == true
-            val base = if (invert) s.to!!.currency else s.from!!.currency
-            val quote = if (invert) s.from!!.currency else s.to!!.currency
+            val base = if (invert) toCurrency else fromCurrency
+            val quote = if (invert) fromCurrency else toCurrency
             fun shown(rate: BigDecimal) = if (invert) BigDecimal.ONE.divide(rate, MathContext.DECIMAL64) else rate
             s.actualRate?.let {
                 Text(stringResource(R.string.transfer_actual_rate, base.symbol, formatRate(shown(it), locale), quote.symbol), style = MaterialTheme.typography.bodyLarge)

@@ -152,14 +152,16 @@ class PaidForMeEditViewModel @Inject constructor(
         val s = state.value ?: return
         if (!s.canSave) return
         val f = s.form
+        val personId = f.personId ?: return
+        val categoryId = f.categoryId ?: return
         form.update { it.copy(saving = true) }
         viewModelScope.launch {
             save(
                 PaidForMeInput(
                     id = id,
                     amount = f.amount.toMoney(f.currency),
-                    personId = f.personId!!,
-                    categoryId = f.categoryId!!,
+                    personId = personId,
+                    categoryId = categoryId,
                     occurredAt = occurredAt(f.dateTime, f.original?.occurredAt, clock),
                     comment = f.comment,
                 ),

@@ -151,7 +151,7 @@ object ExpenseSections {
                 val category = categories[p.categoryId]
                 PaidForMeItem(p, persons[p.personId], category, category?.parentId?.let(categories::get))
             } +
-            operations.settlements.filter { it.isSettled }.map { d -> SettlementItem(d, persons[d.personId], accounts[d.settlement!!.accountId]) }
+            operations.settlements.mapNotNull { d -> d.settlement?.let { s -> SettlementItem(d, persons[d.personId], accounts[s.accountId]) } }
         return items
             .groupBy { it.localDate }
             .toSortedMap(reverseOrder())

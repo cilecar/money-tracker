@@ -121,11 +121,13 @@ class RecurringEditViewModel @Inject constructor(
     fun save() {
         val f = form.value
         val amount = f.amount ?: return
+        val categoryId = f.categoryId ?: return
+        val accountId = f.accountId ?: return
         if (!f.valid) return
         val template = RecurringExpense.create(
             amount = amount,
-            categoryId = f.categoryId!!,
-            accountId = f.accountId!!,
+            categoryId = categoryId,
+            accountId = accountId,
             frequency = f.frequency,
             interval = f.interval,
             startDate = f.startDate,

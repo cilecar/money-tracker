@@ -85,7 +85,7 @@ fun ManualRatesDialog(
         confirmButton = {
             TextButton(
                 enabled = valid,
-                onClick = { onConfirm(parsed.mapValues { it.value!! }) },
+                onClick = { onConfirm(parsed.mapNotNull { (currency, rate) -> rate?.let { currency to it } }.toMap()) },
             ) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = {

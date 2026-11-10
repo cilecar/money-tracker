@@ -141,19 +141,21 @@ class AccountsViewModel @Inject constructor(
     fun saveDraft() {
         val d = dialogs.value.draft ?: return
         val original = d.original
-        val keepKey = original?.defaultKey != null &&
-            d.name.trim().equals(defaultNames.resolve(original.defaultKey, original.name), ignoreCase = true)
+        // Имя не меняли (совпадает с переводом) — оставляем defaultKey, чтобы название следовало за языком.
+        val kept = original?.takeIf {
+            it.defaultKey != null && d.name.trim().equals(defaultNames.resolve(it.defaultKey, it.name), ignoreCase = true)
+        }
         val opening = d.openingBalance
             ?: return dialogs.update { it.copy(draft = d.copy(badAmount = true)) }
         val method = Account(
             id = original?.id ?: 0,
-            name = if (keepKey) original!!.name else d.name,
+            name = kept?.name ?: d.name,
             type = d.type,
             currency = d.currency,
             openingBalanceMinor = opening.minor,
             openingDate = d.openingDate,
             cardSuffix = d.cardSuffix.filter { it.isDigit() }.takeLast(4).takeIf { it.length == 4 },
-            defaultKey = if (keepKey) original!!.defaultKey else null,
+            defaultKey = kept?.defaultKey,
             sortOrder = original?.sortOrder ?: 0,
             archived = original?.archived ?: false,
         )

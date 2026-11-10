@@ -157,13 +157,14 @@ class RefundEditViewModel @Inject constructor(
         val s = state.value ?: return
         if (!s.canSave) return
         val f = s.form
+        val accountId = f.accountId ?: return
         form.update { it.copy(saving = true) }
         viewModelScope.launch {
             saveRefund(
                 RefundInput(
                     id = route.id,
                     amount = f.amount.toMoney(f.currency),
-                    accountId = f.accountId!!,
+                    accountId = accountId,
                     expenseId = f.expense?.id,
                     categoryId = f.categoryId,
                     occurredAt = occurredAt(f.dateTime, f.original?.occurredAt, clock),

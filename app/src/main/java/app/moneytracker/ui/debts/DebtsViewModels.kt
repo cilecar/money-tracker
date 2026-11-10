@@ -127,7 +127,7 @@ class PersonDebtsViewModel @Inject constructor(
         PersonDebtsUiState(
             person = person,
             open = list.filter { !it.isSettled }.sortedByDescending { it.localDate }.map(::row),
-            settled = list.filter { it.isSettled }.sortedByDescending { it.settlement!!.occurredAt }.map(::row),
+            settled = list.filter { it.isSettled }.sortedByDescending { it.settlement?.occurredAt }.map(::row),
             accounts = refs.accounts,
             defaultAccountId = refs.defaultAccountId,
             rates = refs.rates,

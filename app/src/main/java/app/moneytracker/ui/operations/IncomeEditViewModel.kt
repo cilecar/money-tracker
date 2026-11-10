@@ -159,14 +159,16 @@ class IncomeEditViewModel @Inject constructor(
         val s = state.value ?: return
         if (!s.canSave) return
         val f = s.form
+        val accountId = f.accountId ?: return
+        val categoryId = f.categoryId ?: return
         form.update { it.copy(saving = true) }
         viewModelScope.launch {
             saveIncome(
                 IncomeInput(
                     id = incomeId,
                     amount = f.amount.toMoney(f.currency),
-                    accountId = f.accountId!!,
-                    categoryId = f.categoryId!!,
+                    accountId = accountId,
+                    categoryId = categoryId,
                     occurredAt = occurredAt(f.dateTime, f.original?.occurredAt, clock),
                     comment = f.comment,
                 ),
