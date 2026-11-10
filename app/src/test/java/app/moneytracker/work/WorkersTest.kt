@@ -51,4 +51,17 @@ class WorkersTest {
         val offline: suspend (Long) -> LoadOutcome = { LoadOutcome.UNAVAILABLE }
         assertEquals(listOf(Result.retry(), Result.retry(), Result.retry(), Result.retry(), Result.failure()), (0..4).map { ReceiptSyncWorker.syncAll(listOf(1), it, offline) })
     }
+
+    /** База отказала или чек сломан так, что загрузка бросает: остальные чеки всё равно догружаются. */
+    @Test
+    fun `receipt sync keeps going when one receipt throws and retries later`() = runTest {
+        val loaded = mutableListOf<Long>()
+        val result = ReceiptSyncWorker.syncAll(listOf(1, 2, 3), 0) {
+            if (it == 1L) throw IllegalStateException("database is locked")
+            loaded += it
+            LoadOutcome.LOADED
+        }
+        assertEquals(listOf(2L, 3L), loaded)
+        assertEquals(Result.retry(), result)
+    }
 }

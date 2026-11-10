@@ -148,6 +148,26 @@ class SufClientTest {
         assertTrue("waited $elapsedMs ms", elapsedMs < 3_000)
     }
 
+    /**
+     * Адрес чека приходит из QR, из «Поделиться» и из импортированного бэкапа. Запрос уходит только на сайт
+     * налоговой по https: чужой адрес — не чек, и ходить по нему с телефона незачем.
+     */
+    @Test
+    fun `only the tax authority host over https is requested`() = runTest {
+        val c = client()
+        for (bad in listOf(
+            "https://evil.example/v/?vl=A1dZQlE4WVJGV1lCUThZUkZyfgUAD0AF",
+            "http://suf.purs.gov.rs/v/?vl=A1dZQlE4WVJGV1lCUThZUkZyfgUAD0AF",
+            "https://suf.purs.gov.rs.evil.example/v/?vl=A1dZQlE4WVJGV1lCUThZUkZyfgUAD0AF",
+            "not a url",
+        )) {
+            assertTrue(bad, c.fetch(bad) is FetchResult.Invalid)
+        }
+        assertTrue(server.requests.isEmpty())
+        // Явный порт 443 (так печатает Maxi) — тот же сайт.
+        assertTrue(c.fetch("https://suf.purs.gov.rs:443/v/?vl=A1dZQlE4WVJGV1lCUThZUkZyfgUAD0AF") is FetchResult.Ok)
+    }
+
     @Test
     fun `each fetch has its own session`() = runTest {
         val c = client()

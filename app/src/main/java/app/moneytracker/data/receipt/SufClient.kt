@@ -14,6 +14,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -39,6 +40,9 @@ class SufClient @Inject constructor(
 ) : ReceiptSource {
 
     override suspend fun fetch(url: String): FetchResult = withContext(Dispatchers.Default) {
+        // Адрес приходит извне (QR, «Поделиться», импортированный бэкап): запрос — только на сайт налоговой по https.
+        val target = url.toHttpUrlOrNull()
+        if (target == null || !target.isHttps || target.host != HOST) return@withContext FetchResult.Invalid(NOT_SUF_URL)
         // Cookie — на один чек: своя сессия у каждого запроса, без общего CookieJar.
         val cookies = linkedMapOf<String, String>()
         val header = try {
@@ -143,10 +147,12 @@ class SufClient @Inject constructor(
 
     companion object {
         private const val TAG = "SufClient"
-        const val SPECIFICATIONS_URL = "https://suf.purs.gov.rs/specifications"
+        const val HOST = "suf.purs.gov.rs"
+        const val SPECIFICATIONS_URL = "https://$HOST/specifications"
         private val TOKEN = Regex("""Token\('([0-9a-fA-F-]+)'\)""")
         const val NOT_VALID = "Чек не прошёл проверку налоговой"
         const val UNKNOWN_RESPONSE = "Неизвестный ответ сервера"
         const val NO_ITEMS = "Не удалось разобрать позиции"
+        const val NOT_SUF_URL = "Ссылка ведёт не на сайт налоговой"
     }
 }
