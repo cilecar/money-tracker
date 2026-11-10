@@ -6,9 +6,13 @@
     <!-- Android 13+: уведомления о бюджетах (запрашиваем при создании первого бюджета) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!--
+        allowBackup="false": база с финансами не уходит в системный облачный бэкап Android.
+        Копии — только явные: автокопия в выбранную папку и ручной экспорт («Импорт и экспорт»).
+    -->
     <application
         android:name=".MoneyTrackerApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="${appLabel}"
         android:supportsRtl="true"
