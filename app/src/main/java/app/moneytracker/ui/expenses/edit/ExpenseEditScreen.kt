@@ -67,6 +67,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -163,6 +164,7 @@ fun ExpenseEditScreen(
                 )
                 CategoryRow(s, onSelect = viewModel::onCategory)
                 AccountChips(s.accounts, s.form.accountId, onSelect = viewModel::onAccount)
+                s.charged?.let { ChargedField(s.form.accountAmountText, it, viewModel::onAccountAmount) }
                 DateTimeRow(s.form.dateTime, onDate = viewModel::onDate, onTime = viewModel::onTime) {
                     // Комиссию перевода не делим.
                     if (!s.form.isTransferFee) SplitChip(s, onClick = { splitOpen = true })
@@ -268,6 +270,30 @@ private fun TagsField(s: ExpenseEditUiState, viewModel: ExpenseEditViewModel) {
             }
         }
     }
+}
+
+/** Покупка в одной валюте, счёт в другой: сколько банк списал на самом деле. Необязательное. */
+@Composable
+private fun ChargedField(text: String, charged: ChargedInput, onChange: (String) -> Unit) {
+    val locale = currentLocale()
+    OutlinedTextField(
+        value = text,
+        onValueChange = onChange,
+        label = { Text(stringResource(R.string.expense_charged, charged.currency.name)) },
+        supportingText = {
+            Text(
+                when {
+                    charged.invalid -> stringResource(R.string.account_error_bad_amount)
+                    charged.estimate != null -> stringResource(R.string.expense_charged_hint, formatMoney(charged.estimate, locale, approx = true))
+                    else -> stringResource(R.string.expense_charged_hint_no_rate)
+                },
+            )
+        },
+        isError = charged.invalid,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** В шапке: QR — отсканировать чек (новый расход заполнится из него); чек — открыть прикреплённый. */

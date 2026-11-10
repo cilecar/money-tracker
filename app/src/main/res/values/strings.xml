@@ -110,6 +110,9 @@
     <string name="expense_tags">Теги (через запятую)</string>
     <string name="expense_all_categories">Все</string>
     <string name="expense_no_rates">Курсов пока нет — пересчитаем позже</string>
+    <string name="expense_charged">Списано со счёта, %1$s</string>
+    <string name="expense_charged_hint">Сколько списал банк. Если оставить пустым, остаток посчитается по курсу: %1$s</string>
+    <string name="expense_charged_hint_no_rate">Сколько списал банк. Можно оставить пустым — остаток посчитается по курсу, когда он появится</string>
     <string name="expense_no_rate_short">без курса</string>
     <string name="keypad_backspace">Стереть</string>
 

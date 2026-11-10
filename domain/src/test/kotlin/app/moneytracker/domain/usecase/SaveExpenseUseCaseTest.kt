@@ -1,10 +1,13 @@
 package app.moneytracker.domain.usecase
 
+import app.moneytracker.domain.fake.FakeAccountRepository
 import app.moneytracker.domain.fake.FakeDebtRepository
 import app.moneytracker.domain.fake.FakeExchangeRateRepository
 import app.moneytracker.domain.fake.FakeExpenseRepository
 import app.moneytracker.domain.fake.FakeSettingsRepository
 import app.moneytracker.domain.fake.checkBudgets
+import app.moneytracker.domain.model.Account
+import app.moneytracker.domain.model.AccountType
 import app.moneytracker.domain.model.CurrencyCode
 import app.moneytracker.domain.model.DebtDirection
 import app.moneytracker.domain.model.DebtRef
@@ -32,7 +35,14 @@ class SaveExpenseUseCaseTest {
     private val rates = FakeExchangeRateRepository(clock)
     private val settings = FakeSettingsRepository()
     private val debts = FakeDebtRepository(expenses)
-    private val save = SaveExpenseUseCase(expenses, debts, rates, settings, checkBudgets(clock, expenses), clock)
+    // Счёт 1 — в RSD, счёт 2 — карта в USDT: с неё платят в динарах, а списывают USDT.
+    private val accounts = FakeAccountRepository(
+        listOf(
+            Account(id = 1, name = "Наличные", type = AccountType.CASH, currency = CurrencyCode.RSD, openingDate = LocalDate.of(2026, 1, 1)),
+            Account(id = 2, name = "Bybit", type = AccountType.CARD, currency = CurrencyCode.USDT, openingDate = LocalDate.of(2026, 1, 1)),
+        ),
+    )
+    private val save = SaveExpenseUseCase(expenses, debts, rates, settings, checkBudgets(clock, expenses), accounts, clock)
 
     private fun input(id: Long = 0, amount: Money = Money(100000, CurrencyCode.RSD), at: Instant = now) =
         ExpenseInput(id = id, amount = amount, categoryId = 1, accountId = 1, occurredAt = at, comment = " кофе ", tags = listOf("a", "A"))
@@ -163,5 +173,40 @@ class SaveExpenseUseCaseTest {
         assertTrue(debts.getSharesForExpense(id).isEmpty())
         // Без долей комиссия сохраняется как обычно.
         save(dinner(id = id, shares = emptyList()))
+    }
+
+    @Test
+    fun `charged amount in the account currency is stored with the expense`() = runTest {
+        val id = save(input().copy(accountId = 2, accountAmount = Money(1385, CurrencyCode.USDT)))
+        assertEquals(1385L, expenses.get(id)!!.accountAmountMinor)
+    }
+
+    @Test
+    fun `saving without the charged amount clears the stored one`() = runTest {
+        val id = save(input().copy(accountId = 2, accountAmount = Money(1385, CurrencyCode.USDT)))
+        save(input(id = id).copy(accountId = 2))
+        assertNull(expenses.get(id)!!.accountAmountMinor)
+    }
+
+    @Test
+    fun `charged amount is kept when only the comment changes`() = runTest {
+        val id = save(input().copy(accountId = 2, accountAmount = Money(1385, CurrencyCode.USDT)))
+        save(input(id = id).copy(accountId = 2, accountAmount = Money(1385, CurrencyCode.USDT), comment = "обед"))
+        assertEquals(1385L, expenses.get(id)!!.accountAmountMinor)
+    }
+
+    @Test
+    fun `charged amount must be in the account currency and differ from the expense currency`() = runTest {
+        // Не валюта счёта: минорные единицы EUR молча исказили бы остаток в USDT.
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { save(input().copy(accountId = 2, accountAmount = Money(1000, CurrencyCode.EUR))) }
+        }
+        // Счёт в валюте расхода: списано ровно столько, сколько потрачено.
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { save(input().copy(accountId = 1, accountAmount = Money(100000, CurrencyCode.RSD))) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { save(input().copy(accountId = 2, accountAmount = Money(0, CurrencyCode.USDT))) }
+        }
     }
 }

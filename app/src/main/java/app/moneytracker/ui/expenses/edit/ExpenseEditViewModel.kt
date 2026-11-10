@@ -69,6 +69,11 @@ data class ExpenseForm(
     val tagDraft: String = "",
     /** Валюта до того, как её сменил выбор счёта, — пока пользователь не тронул сумму или валюту. */
     val currencySwitchedFrom: CurrencyCode? = null,
+    /**
+     * Поле «Списано со счёта»: сколько банк списал в валюте счёта, когда она не совпадает с валютой расхода.
+     * Пусто — не указано, остаток считается по курсу.
+     */
+    val accountAmountText: String = "",
     /** Исходный расход при редактировании. */
     val original: Expense? = null,
     /** Доли «мне должны»; погашенные — только для чтения. */
@@ -112,6 +117,41 @@ fun ExpenseForm.withCurrency(new: CurrencyCode): ExpenseForm {
         shares = restored?.shares.orEmpty(),
         stashedShares = stash.takeIf { restored == null },
         sharesChanged = sharesChanged || shares.isNotEmpty() || restored != null,
+        // Сумма списания относилась к покупке в прежней валюте.
+        accountAmountText = "",
+    )
+}
+
+/** Выбор счёта переключает валюту ввода на валюту счёта (её можно сменить вручную). */
+fun ExpenseForm.withAccount(account: Account): ExpenseForm {
+    // Погашенная доля держит валюту — меняем только счёт.
+    if (shares.any { it.settled }) return copy(accountId = account.id, accountAmountText = if (account.id == accountId) accountAmountText else "")
+    val currency = account.currency
+    return copy(
+        accountId = account.id,
+        amount = amount.fitTo(currency),
+        currencySwitchedFrom = amount.currencySwitchedFrom(this.currency, currency, currencySwitchedFrom),
+        // Сумма списания относилась к прежнему счёту.
+        accountAmountText = if (account.id == accountId) accountAmountText else "",
+    ).withCurrency(currency)
+}
+
+/**
+ * Поле «Списано со счёта» в валюте счёта. [amount] — что сохранится (null — поле пустое),
+ * [estimate] — сколько получится по курсу, если поле не заполнять.
+ */
+data class ChargedInput(val currency: CurrencyCode, val amount: Money?, val invalid: Boolean, val estimate: Money?)
+
+/** null — поле не нужно: счёт не выбран или он в валюте расхода. */
+fun ExpenseForm.charged(accountCurrency: CurrencyCode?, rates: RateSnapshot?): ChargedInput? {
+    if (accountCurrency == null || accountCurrency == currency) return null
+    val text = accountAmountText.trim()
+    val parsed = if (text.isEmpty()) null else Money.parse(text, accountCurrency)?.takeIf { it.minor > 0 }
+    return ChargedInput(
+        currency = accountCurrency,
+        amount = parsed,
+        invalid = text.isNotEmpty() && parsed == null,
+        estimate = rates?.convertOrNull(amount.toMoney(currency), accountCurrency)?.takeIf { it.minor > 0 },
     )
 }
 
@@ -138,9 +178,12 @@ data class ExpenseEditUiState(
     val receiptsEnabled: Boolean = false,
     /** Прикреплённый (или прикрепляемый при сохранении) чек. */
     val receiptId: Long? = null,
+    /** Поле «Списано со счёта»; null — валюта счёта совпадает с валютой расхода. */
+    val charged: ChargedInput? = null,
 ) {
     val canSave: Boolean get() = form.loaded && !form.saving && !form.scanningReceipt && !form.amount.isEmpty &&
-        form.amount.toMoney(form.currency).minor > 0 && form.categoryId != null && form.accountId != null && shareError == null
+        form.amount.toMoney(form.currency).minor > 0 && form.categoryId != null && form.accountId != null && shareError == null &&
+        charged?.invalid != true
 
     /** Погашенная доля держит валюту расхода: деньги за неё уже пришли. */
     val currencyLocked: Boolean get() = form.shares.any { it.settled }
@@ -274,6 +317,9 @@ class ExpenseEditViewModel @Inject constructor(
             dateTime = LocalDateTime.ofInstant(e.occurredAt, clock.zone),
             comment = e.comment.orEmpty(),
             tags = e.tags,
+            accountAmountText = e.accountAmountMinor?.let { minor ->
+                accountRepository.get(e.accountId)?.let { Money(minor, it.currency).toDraftText() }
+            }.orEmpty(),
             original = e,
             shares = debts.getSharesForExpense(e.id).map { ShareDraft(it.personId, it.amount.toDraftText(), it.isSettled) },
             isTransferFee = expenses.isTransferFee(e.id),
@@ -317,6 +363,7 @@ class ExpenseEditViewModel @Inject constructor(
             persons = refs.persons.filter { !it.archived || it.id in inShares },
             myShare = shareInputs?.takeIf { it.isNotEmpty() && shareError == null }?.fold(money) { acc, s -> acc - s.amount },
             shareError = shareError,
+            charged = form.charged(refs.accounts.firstOrNull { it.id == form.accountId }?.currency, snapshot),
         )
     }
 
@@ -331,17 +378,9 @@ class ExpenseEditViewModel @Inject constructor(
 
     fun onCategory(id: Long) = form.update { it.copy(categoryId = id) }
 
-    /** Выбор счёта переключает валюту ввода на валюту счёта (её можно сменить вручную). */
-    fun onAccount(method: Account) = form.update {
-        // Погашенная доля держит валюту — меняем только счёт.
-        if (it.shares.any { s -> s.settled }) return@update it.copy(accountId = method.id)
-        val currency = method.currency
-        it.copy(
-            accountId = method.id,
-            amount = it.amount.fitTo(currency),
-            currencySwitchedFrom = it.amount.currencySwitchedFrom(it.currency, currency, it.currencySwitchedFrom),
-        ).withCurrency(currency)
-    }
+    fun onAccount(method: Account) = form.update { it.withAccount(method) }
+
+    fun onAccountAmount(text: String) = form.update { it.copy(accountAmountText = text) }
 
     /** Выбор человека в разделении; погашенную долю убрать нельзя. */
     fun onSplitToggle(personId: Long) = form.update { f ->
@@ -465,6 +504,7 @@ class ExpenseEditViewModel @Inject constructor(
                 // Недописанный тег в поле тоже сохраняем — иначе он молча потеряется.
                 tags = f.tags + listOfNotNull(f.tagDraft.trim().takeIf { it.isNotEmpty() }),
                 shares = if (f.sharesChanged) f.shares.toInputs(f.currency) else null,
+                accountAmount = current.charged?.amount,
             )
             // Покупка — через ConfirmCapture: под его замком, чтобы не задвоить с кнопкой «Добавить».
             val savedId = if (captureId != 0L) confirmCapture.saveEdited(captureId, input) else saveExpense(input)

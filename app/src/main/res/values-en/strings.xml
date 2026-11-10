@@ -98,6 +98,9 @@
     <string name="expense_tags">Tags (comma-separated)</string>
     <string name="expense_all_categories">All</string>
     <string name="expense_no_rates">No rates yet — will convert later</string>
+    <string name="expense_charged">Charged to account, %1$s</string>
+    <string name="expense_charged_hint">What the bank actually charged. Leave empty to use the rate: %1$s</string>
+    <string name="expense_charged_hint_no_rate">What the bank actually charged. Leave empty to use the rate once it is available</string>
     <string name="expense_no_rate_short">no rate</string>
     <string name="keypad_backspace">Delete</string>
 

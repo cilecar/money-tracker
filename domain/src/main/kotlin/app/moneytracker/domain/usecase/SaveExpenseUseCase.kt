@@ -5,6 +5,7 @@ import app.moneytracker.domain.model.ExpenseShare
 import app.moneytracker.domain.model.Money
 import app.moneytracker.domain.model.ShareInput
 import app.moneytracker.domain.model.validateShares
+import app.moneytracker.domain.repository.AccountRepository
 import app.moneytracker.domain.repository.DebtRepository
 import app.moneytracker.domain.repository.ExchangeRateRepository
 import app.moneytracker.domain.repository.ExpenseRepository
@@ -28,6 +29,12 @@ data class ExpenseInput(
      * сохранённые всё равно проверяются против новой суммы и валюты.
      */
     val shares: List<ShareInput>? = null,
+    /**
+     * Сколько списано со счёта в его валюте, когда она не совпадает с валютой расхода (покупка в RSD с карты
+     * в USDT). null — не указано: остаток считается по снапшоту курса. Форма передаёт то, что в поле, поэтому
+     * null при правке стирает сохранённую сумму списания.
+     */
+    val accountAmount: Money? = null,
 )
 
 class SaveExpenseUseCase @Inject constructor(
@@ -36,10 +43,12 @@ class SaveExpenseUseCase @Inject constructor(
     private val rates: ExchangeRateRepository,
     private val settings: SettingsRepository,
     private val checkBudgets: CheckBudgetsUseCase,
+    private val accounts: AccountRepository,
     private val clock: Clock,
 ) {
     suspend operator fun invoke(input: ExpenseInput): Long {
         require(input.amount.minor > 0) { "Amount must be positive" }
+        validateAccountAmount(input)
         val now = clock.instant()
         val zone = clock.zone
 
@@ -58,7 +67,7 @@ class SaveExpenseUseCase @Inject constructor(
                 now = now,
                 comment = input.comment,
                 tags = input.tags,
-            )
+            ).copy(accountAmountMinor = input.accountAmount?.minor)
         } else {
             // Редактирование: снапшот курса остаётся прежним при любых изменениях.
             var updated = old
@@ -67,8 +76,7 @@ class SaveExpenseUseCase @Inject constructor(
             updated = updated.copy(
                 categoryId = input.categoryId,
                 accountId = input.accountId,
-                // Сумма списания относится к прежнему счёту.
-                accountAmountMinor = updated.accountAmountMinor.takeIf { input.accountId == old.accountId },
+                accountAmountMinor = input.accountAmount?.minor,
                 comment = input.comment?.trim()?.takeIf { it.isNotEmpty() },
                 tags = Expense.normalizeTags(input.tags),
                 updatedAt = now,
@@ -83,6 +91,18 @@ class SaveExpenseUseCase @Inject constructor(
         settings.setInputCurrency(input.amount.currency)
         checkBudgets()
         return id
+    }
+
+    /**
+     * Сумма списания хранится минорными единицами без валюты — в остатке она считается валютой счёта.
+     * Сумма в другой валюте молча исказила бы остаток, поэтому проверяем здесь, а не только в форме.
+     */
+    private suspend fun validateAccountAmount(input: ExpenseInput) {
+        val charged = input.accountAmount ?: return
+        require(charged.minor > 0) { "Account amount must be positive" }
+        require(charged.currency != input.amount.currency) { "Account amount duplicates the expense amount" }
+        val account = requireNotNull(accounts.get(input.accountId)) { "Account ${input.accountId} not found" }
+        require(charged.currency == account.currency) { "Account amount must be in ${account.currency}, not ${charged.currency}" }
     }
 
     /**
