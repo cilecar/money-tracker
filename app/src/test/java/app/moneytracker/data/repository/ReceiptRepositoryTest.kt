@@ -186,6 +186,19 @@ class ReceiptRepositoryTest {
         assertEquals(other, receipts.get(r)!!.expenseId)
     }
 
+    /** Чек уже прикреплён к расходу — привязка к другому не должна молча его увести: сначала «Открепить». */
+    @Test
+    fun attachDoesNotStealReceiptFromAnotherExpense() = runTest {
+        val r = loaded()
+        val first = expense()
+        val second = expense()
+        assertTrue(receipts.attach(r, first))
+        assertFalse(receipts.attach(r, second))
+        assertEquals(first, receipts.get(r)!!.expenseId)
+        // Повторная привязка к тому же расходу — не ошибка.
+        assertTrue(receipts.attach(r, first))
+    }
+
     @Test
     fun attachRejectsSecondReceiptForExpense() = runTest {
         val a = loaded()

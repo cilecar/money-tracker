@@ -56,7 +56,9 @@ class FakeReceiptRepository : ReceiptRepository {
     override suspend fun markPending(receiptId: Long) = update(receiptId) { it.copy(status = ReceiptStatus.PENDING, error = null) }
 
     override suspend fun attach(receiptId: Long, expenseId: Long): Boolean {
-        if (receipts.value[receiptId] == null || receipts.value.values.any { it.expenseId == expenseId && it.id != receiptId }) return false
+        val receipt = receipts.value[receiptId] ?: return false
+        if (receipt.expenseId != null && receipt.expenseId != expenseId) return false
+        if (receipts.value.values.any { it.expenseId == expenseId && it.id != receiptId }) return false
         update(receiptId) { it.copy(expenseId = expenseId) }
         return true
     }

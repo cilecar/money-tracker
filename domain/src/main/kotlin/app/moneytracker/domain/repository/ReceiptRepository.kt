@@ -37,7 +37,7 @@ interface ReceiptRepository {
     suspend fun markFailed(receiptId: Long, reason: String)
     suspend fun markPending(receiptId: Long)
 
-    /** @return false — чека нет или у расхода уже другой чек. */
+    /** @return false — чека нет, он уже прикреплён к другому расходу или у расхода уже другой чек. */
     suspend fun attach(receiptId: Long, expenseId: Long): Boolean
 
     suspend fun detach(receiptId: Long)

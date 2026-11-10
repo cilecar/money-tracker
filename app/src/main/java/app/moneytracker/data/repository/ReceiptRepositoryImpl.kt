@@ -95,7 +95,9 @@ class ReceiptRepositoryImpl @Inject constructor(
     override suspend fun markPending(receiptId: Long) = dao.setStatus(receiptId, ReceiptStatus.PENDING, null)
 
     override suspend fun attach(receiptId: Long, expenseId: Long): Boolean = db.withTransaction {
-        if (dao.get(receiptId) == null) return@withTransaction false
+        val receipt = dao.get(receiptId) ?: return@withTransaction false
+        // Уже прикреплён к другому расходу: не уводим его молча — сначала «Открепить».
+        if (receipt.expenseId != null && receipt.expenseId != expenseId) return@withTransaction false
         val other = dao.getByExpense(expenseId)
         if (other != null && other.id != receiptId) return@withTransaction false
         dao.setExpense(receiptId, expenseId)
