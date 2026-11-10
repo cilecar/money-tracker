@@ -460,15 +460,25 @@ private fun MonthSummaryBlock(s: MonthSummary) {
             )
         }
     }
+    // Регулярные платежи, которые ещё спишутся: «в день» ниже посчитано уже за их вычетом.
+    if (s.upcoming.total.minor > 0 || s.upcoming.withoutRates > 0) {
+        Text(
+            stringResource(R.string.summary_upcoming, formatMoney(s.upcoming.total, locale, approx = s.upcoming.withoutRates > 0)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     val perDay = s.perDay
+    val short = s.overspent || s.shortForUpcoming
     Text(
         when {
             s.overspent -> stringResource(R.string.summary_overspent)
+            s.shortForUpcoming -> stringResource(R.string.summary_short_for_upcoming, formatMoney(-s.freeAfterUpcoming, locale))
             perDay != null -> pluralStringResource(R.plurals.summary_per_day, s.daysLeft.toInt(), formatMoney(perDay, locale), s.daysLeft.toInt())
             else -> ""
         },
         style = MaterialTheme.typography.bodySmall,
-        color = if (s.overspent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

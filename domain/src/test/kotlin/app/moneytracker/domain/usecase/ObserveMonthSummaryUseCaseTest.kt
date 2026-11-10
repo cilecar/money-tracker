@@ -1,6 +1,8 @@
 package app.moneytracker.domain.usecase
 
 import app.moneytracker.domain.fake.FakeDebtRepository
+import app.moneytracker.domain.fake.FakeExchangeRateRepository
+import app.moneytracker.domain.fake.FakeRecurringRepository
 import app.moneytracker.domain.fake.FakeExpenseRepository
 import app.moneytracker.domain.fake.FakeIncomeRepository
 import app.moneytracker.domain.fake.FakeRefundRepository
@@ -35,7 +37,7 @@ class ObserveMonthSummaryUseCaseTest {
         // 31 октября, 23:30 по Белграду.
         val clock = SchedulerClock(testScheduler, Instant.parse("2026-10-31T22:30:00Z"), ZoneId.of("Europe/Belgrade"))
         val expenses = FakeExpenseRepository()
-        val observe = ObserveMonthSummaryUseCase(expenses, FakeIncomeRepository(), FakeRefundRepository(), FakeDebtRepository(expenses), clock)
+        val observe = ObserveMonthSummaryUseCase(expenses, FakeIncomeRepository(), FakeRefundRepository(), FakeDebtRepository(expenses), FakeRecurringRepository(expenses), FakeExchangeRateRepository(clock), clock)
         val seen = mutableListOf<MonthSummary>()
         backgroundScope.launch { observe(CurrencyCode.RSD).collect { seen += it } }
         runCurrent()
@@ -61,7 +63,25 @@ class ObserveMonthSummaryUseCaseTest {
             listOf(app.moneytracker.domain.model.ExpenseShare(expenseId = 0, personId = 1, amount = rsd(200000), createdAt = at, updatedAt = at)),
         )
         debts.insertPaidForMe(app.moneytracker.domain.model.PaidForMe.create(rsd(40000), 1, 1, at, clock.zone, null, at))
-        val summary = ObserveMonthSummaryUseCase(expenses, FakeIncomeRepository(), FakeRefundRepository(), debts, clock)(CurrencyCode.RSD).first()
+        val summary = ObserveMonthSummaryUseCase(expenses, FakeIncomeRepository(), FakeRefundRepository(), debts, FakeRecurringRepository(expenses), FakeExchangeRateRepository(clock), clock)(CurrencyCode.RSD).first()
         assertEquals(rsd(140000), summary.spent.total)
+    }
+
+    @Test
+    fun `upcoming recurring payments come from the templates`() = runTest {
+        val clock = java.time.Clock.fixed(Instant.parse("2026-11-11T10:00:00Z"), ZoneId.of("Europe/Belgrade"))
+        val expenses = FakeExpenseRepository()
+        val recurring = FakeRecurringRepository(expenses)
+        val rsd = { minor: Long -> app.moneytracker.domain.model.Money(minor, CurrencyCode.RSD) }
+        recurring.upsert(
+            app.moneytracker.domain.model.RecurringExpense.create(
+                rsd(4_000_000), categoryId = 1, accountId = 1, frequency = app.moneytracker.domain.model.Frequency.MONTHLY, interval = 1,
+                startDate = LocalDate.of(2026, 11, 25),
+            ),
+        )
+        val observe = ObserveMonthSummaryUseCase(
+            expenses, FakeIncomeRepository(), FakeRefundRepository(), FakeDebtRepository(expenses), recurring, FakeExchangeRateRepository(clock), clock,
+        )
+        assertEquals(rsd(4_000_000), observe(CurrencyCode.RSD).first().upcoming.total)
     }
 }

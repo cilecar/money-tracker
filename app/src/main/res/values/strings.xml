@@ -380,6 +380,8 @@
     <string name="summary_income">Доходы</string>
     <string name="summary_left">Осталось до конца месяца</string>
     <string name="summary_overspent">Расходы больше доходов этого месяца</string>
+    <string name="summary_upcoming">Регулярные до конца месяца: −%1$s</string>
+    <string name="summary_short_for_upcoming">После регулярных платежей не хватит %1$s</string>
     <string name="summary_income_line">Доходы: %1$s</string>
     <plurals name="summary_per_day">
         <item quantity="one">Можно тратить %1$s в день · остался %2$d день</item>

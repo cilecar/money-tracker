@@ -338,6 +338,8 @@
     <string name="summary_income">Income</string>
     <string name="summary_left">Left until month end</string>
     <string name="summary_overspent">Spending exceeds this month\'s income</string>
+    <string name="summary_upcoming">Recurring until month end: −%1$s</string>
+    <string name="summary_short_for_upcoming">Short by %1$s after recurring payments</string>
     <string name="summary_income_line">Income: %1$s</string>
     <plurals name="summary_per_day">
         <item quantity="one">You can spend %1$s a day · %2$d day left</item>

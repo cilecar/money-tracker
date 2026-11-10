@@ -58,6 +58,16 @@ data class RecurringExpense(
     fun isDue(today: LocalDate): Boolean =
         active && !nextRunDate.isAfter(today) && (endDate == null || !nextRunDate.isAfter(endDate))
 
+    /**
+     * Даты платежей от [nextRunDate] по [until] включительно: что шаблон ещё создаст к этому дню.
+     * Пусто для шаблона на паузе; даты после [endDate] не входят.
+     */
+    fun occurrencesUntil(until: LocalDate): List<LocalDate> {
+        if (!active) return emptyList()
+        val last = if (endDate != null && endDate.isBefore(until)) endDate else until
+        return generateSequence(nextRunDate) { nextAfter(it) }.takeWhile { !it.isAfter(last) }.toList()
+    }
+
     companion object {
         /** Новый шаблон: первая дата — дата начала, день месяца берётся из неё. */
         fun create(

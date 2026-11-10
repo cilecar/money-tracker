@@ -62,4 +62,20 @@ class RecurringExpenseTest {
         assertFalse(t.copy(nextRunDate = LocalDate.parse("2026-11-01")).isDue(LocalDate.parse("2026-12-01")))
         assertFalse(t.copy(active = false).isDue(LocalDate.parse("2026-10-05")))
     }
+
+    @Test
+    fun `occurrencesUntil lists the dates from the next run up to the limit`() {
+        val t = template(Frequency.WEEKLY, "2026-11-04").copy(nextRunDate = LocalDate.parse("2026-11-11"))
+        assertEquals(
+            listOf("2026-11-11", "2026-11-18", "2026-11-25").map(LocalDate::parse),
+            t.occurrencesUntil(LocalDate.parse("2026-11-30")),
+        )
+    }
+
+    @Test
+    fun `occurrencesUntil stops at the end date and is empty for a paused template`() {
+        val t = template(Frequency.DAILY, "2026-11-01", end = "2026-11-03")
+        assertEquals(listOf("2026-11-01", "2026-11-02", "2026-11-03").map(LocalDate::parse), t.occurrencesUntil(LocalDate.parse("2026-11-30")))
+        assertEquals(emptyList<LocalDate>(), t.copy(active = false).occurrencesUntil(LocalDate.parse("2026-11-30")))
+    }
 }
