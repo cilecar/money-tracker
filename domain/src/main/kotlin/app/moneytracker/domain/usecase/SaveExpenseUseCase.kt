@@ -87,8 +87,9 @@ class SaveExpenseUseCase @Inject constructor(
             expense,
             newShares?.map { ExpenseShare(expenseId = expense.id, personId = it.personId, amount = it.amount, createdAt = now, updatedAt = now) },
         )
-        // Следующий расход начнём с той же валюты.
-        settings.setInputCurrency(input.amount.currency)
+        // Следующий расход начнём с той же валюты. Только после нового: правка старого расхода в EUR
+        // не значит, что дальше платим в EUR.
+        if (old == null) settings.setInputCurrency(input.amount.currency)
         checkBudgets()
         return id
     }

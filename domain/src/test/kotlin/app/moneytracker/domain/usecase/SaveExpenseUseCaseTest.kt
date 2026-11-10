@@ -209,4 +209,13 @@ class SaveExpenseUseCaseTest {
             kotlinx.coroutines.runBlocking { save(input().copy(accountId = 2, accountAmount = Money(0, CurrencyCode.USDT))) }
         }
     }
+
+    /** Исправили комментарий у старого расхода в EUR — следующий новый расход не должен открыться в EUR. */
+    @Test
+    fun `editing an expense does not change the input currency`() = runTest {
+        val id = save(input(amount = Money(1000, CurrencyCode.EUR)))
+        settings.setInputCurrency(CurrencyCode.RSD)
+        save(input(id = id, amount = Money(1000, CurrencyCode.EUR)).copy(comment = "обед"))
+        assertEquals(CurrencyCode.RSD, settings.settings.value.inputCurrency)
+    }
 }
