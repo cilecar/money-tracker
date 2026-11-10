@@ -59,7 +59,9 @@ fun PersonDebtsScreen(onBack: () -> Unit, viewModel: PersonDebtsViewModel = hilt
     var menuOpen by remember { mutableStateOf(false) }
     var renameOpen by rememberSaveable { mutableStateOf(false) }
     var settledOpen by rememberSaveable { mutableStateOf(false) }
-    var settling by remember { mutableStateOf<Debt?>(null) }
+    // Ключи, а не сами долги: диалог переживает поворот экрана и сам закрывается, если долг исчез из списка.
+    var settlingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var unsettlingKey by rememberSaveable { mutableStateOf<String?>(null) }
     val person = state.person
     Scaffold(
         topBar = {
@@ -92,7 +94,7 @@ fun PersonDebtsScreen(onBack: () -> Unit, viewModel: PersonDebtsViewModel = hilt
             }
             items(state.open, key = { "o-${it.debt.ref}" }) { row ->
                 DebtListItem(row, trailingAction = {
-                    TextButton(onClick = { settling = row.debt }) { Text(stringResource(R.string.debt_settle)) }
+                    TextButton(onClick = { settlingKey = row.debt.ref.toString() }) { Text(stringResource(R.string.debt_settle)) }
                 })
             }
             if (state.settled.isNotEmpty()) {
@@ -106,7 +108,7 @@ fun PersonDebtsScreen(onBack: () -> Unit, viewModel: PersonDebtsViewModel = hilt
                 if (settledOpen) {
                     items(state.settled, key = { "s-${it.debt.ref}" }) { row ->
                         DebtListItem(row, trailingAction = {
-                            TextButton(onClick = { viewModel.unsettle(row.debt.ref) }) { Text(stringResource(R.string.debt_unsettle)) }
+                            TextButton(onClick = { unsettlingKey = row.debt.ref.toString() }) { Text(stringResource(R.string.debt_unsettle)) }
                         })
                     }
                 }
@@ -123,8 +125,23 @@ fun PersonDebtsScreen(onBack: () -> Unit, viewModel: PersonDebtsViewModel = hilt
             onDismiss = { renameOpen = false },
         )
     }
-    settling?.let { debt ->
-        SettleDialog(debt, state, viewModel, onDismiss = { settling = null })
+    state.open.firstOrNull { it.debt.ref.toString() == settlingKey }?.let { row ->
+        SettleDialog(row.debt, state, viewModel, onDismiss = { settlingKey = null })
+    }
+    state.settled.firstOrNull { it.debt.ref.toString() == unsettlingKey }?.let { row ->
+        // Отмена погашения убирает движение денег по счёту — остаток изменится, поэтому переспрашиваем.
+        AlertDialog(
+            onDismissRequest = { unsettlingKey = null },
+            title = { Text(stringResource(R.string.debt_unsettle_title)) },
+            text = { Text(stringResource(R.string.debt_unsettle_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.unsettle(row.debt.ref)
+                    unsettlingKey = null
+                }) { Text(stringResource(R.string.debt_unsettle_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { unsettlingKey = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
     }
 }
 
@@ -153,11 +170,14 @@ private fun DebtListItem(row: DebtRow, trailingAction: @Composable () -> Unit) {
 /** Счёт, сумма в его валюте, дата. */
 @Composable
 private fun SettleDialog(debt: Debt, state: PersonDebtsUiState, viewModel: PersonDebtsViewModel, onDismiss: () -> Unit) {
-    val initialAccount = remember(debt) { state.defaultAccountFor(debt) }
-    var account by remember(debt) { mutableStateOf<Account?>(initialAccount) }
-    var amountText by remember(debt) { mutableStateOf(initialAccount?.let { state.defaultAmountText(debt, it) }.orEmpty()) }
-    var dateTime by remember(debt) { mutableStateOf(viewModel.now()) }
-    var invalid by remember(debt) { mutableStateOf(false) }
+    // rememberSaveable: введённое не должно пропасть при повороте экрана. Счёт — по id (Account не сохраняется).
+    val key = debt.ref.toString()
+    val initialAccount = remember(key) { state.defaultAccountFor(debt) }
+    var accountId by rememberSaveable(key) { mutableStateOf(initialAccount?.id) }
+    val account = state.accounts.firstOrNull { it.id == accountId }
+    var amountText by rememberSaveable(key) { mutableStateOf(initialAccount?.let { state.defaultAmountText(debt, it) }.orEmpty()) }
+    var dateTime by rememberSaveable(key) { mutableStateOf(viewModel.now()) }
+    var invalid by rememberSaveable(key) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (debt.ref.direction == DebtDirection.OWED_TO_ME) R.string.debt_settle_in_title else R.string.debt_settle_out_title)) },
@@ -166,7 +186,7 @@ private fun SettleDialog(debt: Debt, state: PersonDebtsUiState, viewModel: Perso
                 AccountChips(state.accounts, account?.id) { a ->
                     // Сменили счёт — подставляем сумму в его валюте.
                     if (a.currency != account?.currency) amountText = state.defaultAmountText(debt, a)
-                    account = a
+                    accountId = a.id
                 }
                 OutlinedTextField(
                     value = amountText,

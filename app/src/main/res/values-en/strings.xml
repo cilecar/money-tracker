@@ -5,6 +5,7 @@
 
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
+    <string name="error_save_failed">Could not save. Check the account and category</string>
     <string name="action_later">Later</string>
 
     <string name="category_food">Eating out</string>
@@ -403,6 +404,9 @@
     <string name="person_settled_debts">Settled (%1$d)</string>
     <string name="debt_settle">Settled</string>
     <string name="debt_unsettle">Undo</string>
+    <string name="debt_unsettle_title">Undo settlement?</string>
+    <string name="debt_unsettle_text">The settlement will be removed and the account balance will change. The debt becomes open again.</string>
+    <string name="debt_unsettle_confirm">Undo settlement</string>
     <string name="debt_settled_on">settled %1$s · %2$s</string>
     <string name="debt_settle_in_title">Debt repaid to you</string>
     <string name="debt_settle_out_title">Debt repaid</string>

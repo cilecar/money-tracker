@@ -6,6 +6,7 @@
 
     <string name="action_save">Сохранить</string>
     <string name="action_cancel">Отмена</string>
+    <string name="error_save_failed">Не удалось сохранить. Проверьте счёт и категорию</string>
     <string name="action_later">Позже</string>
 
     <!-- Категории по умолчанию -->
@@ -447,6 +448,9 @@
     <string name="person_settled_debts">Закрытые (%1$d)</string>
     <string name="debt_settle">Погашено</string>
     <string name="debt_unsettle">Отменить</string>
+    <string name="debt_unsettle_title">Отменить погашение?</string>
+    <string name="debt_unsettle_text">Запись о погашении будет удалена, остаток счёта изменится. Долг снова станет открытым.</string>
+    <string name="debt_unsettle_confirm">Отменить погашение</string>
     <string name="debt_settled_on">погашено %1$s · %2$s</string>
     <string name="debt_settle_in_title">Вернули долг</string>
     <string name="debt_settle_out_title">Отдал долг</string>

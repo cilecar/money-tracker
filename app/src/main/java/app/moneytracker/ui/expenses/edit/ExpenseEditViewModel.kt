@@ -1,5 +1,6 @@
 package app.moneytracker.ui.expenses.edit
 
+import android.util.Log
 import app.moneytracker.domain.capture.CaptureStatus
 import app.moneytracker.domain.capture.CapturedPurchase
 import app.moneytracker.domain.repository.CaptureRepository
@@ -29,6 +30,7 @@ import app.moneytracker.domain.repository.AccountRepository
 import app.moneytracker.domain.repository.SettingsRepository
 import app.moneytracker.domain.usecase.ExpenseInput
 import app.moneytracker.domain.usecase.SaveExpenseUseCase
+import app.moneytracker.ui.common.runCatchingNonCancellation
 import app.moneytracker.ui.navigation.ExpenseEditRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
@@ -518,11 +520,20 @@ class ExpenseEditViewModel @Inject constructor(
                 shares = if (f.sharesChanged) f.shares.toInputs(f.currency) else null,
                 accountAmount = current.charged?.amount,
             )
-            // Покупка — через ConfirmCapture: под его замком, чтобы не задвоить с кнопкой «Добавить».
-            val savedId = if (captureId != 0L) confirmCapture.saveEdited(captureId, input) else saveExpense(input)
-            // Новый расход из чека: его категория запоминается как категория сети.
-            f.pendingReceiptId?.let { attachReceipt(it, savedId, rememberCategoryId = if (original == null) input.categoryId else null) }
-            _events.send(ExpenseEditEvent.Close)
+            // Use case может бросить: счёт или категорию удалили, пока форма была открыта, или покупку из
+            // уведомления параллельно добавили с другими долями. Это ошибка сохранения, а не падение приложения.
+            val saved = runCatchingNonCancellation {
+                // Покупка — через ConfirmCapture: под его замком, чтобы не задвоить с кнопкой «Добавить».
+                val savedId = if (captureId != 0L) confirmCapture.saveEdited(captureId, input) else saveExpense(input)
+                // Новый расход из чека: его категория запоминается как категория сети.
+                f.pendingReceiptId?.let { attachReceipt(it, savedId, rememberCategoryId = if (original == null) input.categoryId else null) }
+            }
+            saved.onFailure { e ->
+                Log.w(TAG, "Expense save failed", e)
+                form.update { it.copy(saving = false) }
+                _events.send(ExpenseEditEvent.Message(R.string.error_save_failed))
+            }
+            if (saved.isSuccess) _events.send(ExpenseEditEvent.Close)
         }
     }
 
@@ -536,5 +547,6 @@ class ExpenseEditViewModel @Inject constructor(
 
     private companion object {
         const val QUICK_CATEGORIES = 6
+        const val TAG = "ExpenseEdit"
     }
 }

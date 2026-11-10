@@ -1,5 +1,7 @@
 package app.moneytracker.ui.debts
 
+import android.util.Log
+import app.moneytracker.ui.common.runCatchingNonCancellation
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -137,12 +139,18 @@ class PersonDebtsViewModel @Inject constructor(
     /** @return false — сумма не разобрана (диалог остаётся открытым). */
     fun settle(ref: DebtRef, account: Account, amountText: String, dateTime: LocalDateTime): Boolean {
         val amount = parseShareAmount(amountText, account.currency)?.takeIf { it.minor > 0 } ?: return false
-        viewModelScope.launch { settle(ref, account.id, amount, dateTime.atZone(clock.zone).toInstant()) }
+        // Счёт могли удалить или отправить в архив, пока диалог был открыт: долг просто останется открытым.
+        viewModelScope.launch {
+            runCatchingNonCancellation { settle(ref, account.id, amount, dateTime.atZone(clock.zone).toInstant()) }
+                .onFailure { Log.w(TAG, "Settle $ref failed", it) }
+        }
         return true
     }
 
     fun unsettle(ref: DebtRef) {
-        viewModelScope.launch { unsettle.invoke(ref) }
+        viewModelScope.launch {
+            runCatchingNonCancellation { unsettle.invoke(ref) }.onFailure { Log.w(TAG, "Unsettle $ref failed", it) }
+        }
     }
 
     fun rename(name: String) {
@@ -167,3 +175,4 @@ class PersonDebtsViewModel @Inject constructor(
 /** Знак суммы для строки долга: «мне должны» — плюс. */
 fun Debt.signed(): Money = if (ref.direction == app.moneytracker.domain.model.DebtDirection.OWED_TO_ME) amount else -amount
 
+private const val TAG = "PersonDebts"
