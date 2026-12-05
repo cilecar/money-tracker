@@ -13,22 +13,40 @@ data class Person(
 )
 
 /**
- * Погашение долга: деньги пришли на счёт или ушли с него. Долг закрывается целиком; сумма — в валюте
- * счёта, сколько реально пришло или ушло. Разница курсов при погашении в другой валюте нигде не учитывается.
+ * Погашение долга (полное или частичное): деньги пришли на счёт или ушли с него.
+ * [amount] — в валюте счёта, сколько реально пришло или ушло (двигает баланс счёта).
+ * [debtAmount] — в валюте долга, какая часть долга закрыта этим платежом.
  */
 data class Settlement(
+    val id: Long = 0,
     val accountId: Long,
     val amount: Money,
+    val debtAmount: Money = amount,
     val occurredAt: Instant,
     val localDate: LocalDate,
+    val createdAt: Instant = occurredAt,
 ) {
     init {
         require(amount.minor > 0) { "Settlement amount must be positive" }
+        require(debtAmount.minor > 0) { "Settled debt amount must be positive" }
     }
 
     companion object {
-        fun create(accountId: Long, amount: Money, occurredAt: Instant, zone: ZoneId) =
-            Settlement(accountId, amount, occurredAt, occurredAt.atZone(zone).toLocalDate())
+        fun create(
+            accountId: Long,
+            amount: Money,
+            occurredAt: Instant,
+            zone: ZoneId,
+            debtAmount: Money = amount,
+            createdAt: Instant = occurredAt,
+        ) = Settlement(
+            accountId = accountId,
+            amount = amount,
+            debtAmount = debtAmount,
+            occurredAt = occurredAt,
+            localDate = occurredAt.atZone(zone).toLocalDate(),
+            createdAt = createdAt,
+        )
     }
 }
 
@@ -42,11 +60,15 @@ data class ExpenseShare(
     val personId: Long,
     /** В валюте расхода. */
     val amount: Money,
-    val settlement: Settlement? = null,
+    val settlements: List<Settlement> = emptyList(),
     val createdAt: Instant,
     val updatedAt: Instant,
 ) {
-    val isSettled: Boolean get() = settlement != null
+    val settledAmount: Money get() = settlements.fold(Money.zero(amount.currency)) { acc, s -> acc + s.debtAmount }
+    val remainingAmount: Money get() = Money((amount.minor - settledAmount.minor).coerceAtLeast(0L), amount.currency)
+    val isSettled: Boolean get() = remainingAmount.minor == 0L
+    val hasSettlements: Boolean get() = settlements.isNotEmpty()
+    val isPartiallySettled: Boolean get() = hasSettlements && !isSettled
 
     /**
      * Доля как «расход с минусом» в день покупки: аналитика и бюджеты вычитают её теми же формулами,
@@ -110,10 +132,15 @@ data class PaidForMe(
     /** Снапшот курса — как у [Expense.rates]: null, пока курсов не было. */
     val rates: RateSnapshot?,
     override val converted: ConvertedAmounts?,
-    val settlement: Settlement? = null,
+    val settlements: List<Settlement> = emptyList(),
     val createdAt: Instant,
     val updatedAt: Instant,
 ) : RatedAmount {
+    val settledAmount: Money get() = settlements.fold(Money.zero(amount.currency)) { acc, s -> acc + s.debtAmount }
+    val remainingAmount: Money get() = Money((amount.minor - settledAmount.minor).coerceAtLeast(0L), amount.currency)
+    val isSettled: Boolean get() = remainingAmount.minor == 0L
+    val hasSettlements: Boolean get() = settlements.isNotEmpty()
+    val isPartiallySettled: Boolean get() = hasSettlements && !isSettled
     fun withOccurredAt(instant: Instant, zone: ZoneId, now: Instant) =
         copy(occurredAt = instant, localDate = instant.atZone(zone).toLocalDate(), updatedAt = now)
 
@@ -183,9 +210,14 @@ data class Debt(
     val comment: String?,
     /** Счёт расхода — для «мне должны»; по умолчанию погашение приходит на него. */
     val expenseAccountId: Long?,
-    val settlement: Settlement?,
+    val settlements: List<Settlement> = emptyList(),
 ) {
-    val isSettled: Boolean get() = settlement != null
+    val settledAmount: Money get() = settlements.fold(Money.zero(amount.currency)) { acc, s -> acc + s.debtAmount }
+    val remainingAmount: Money get() = Money((amount.minor - settledAmount.minor).coerceAtLeast(0L), amount.currency)
+    val isSettled: Boolean get() = remainingAmount.minor == 0L
+    val hasSettlements: Boolean get() = settlements.isNotEmpty()
+    val isPartiallySettled: Boolean get() = hasSettlements && !isSettled
+    val lastSettledAt: Instant? get() = settlements.maxOfOrNull { it.occurredAt }
 
     companion object {
         fun of(share: ExpenseShare, expense: Expense) = Debt(
@@ -196,7 +228,7 @@ data class Debt(
             localDate = expense.localDate,
             comment = expense.comment,
             expenseAccountId = expense.accountId,
-            settlement = share.settlement,
+            settlements = share.settlements,
         )
 
         fun of(p: PaidForMe) = Debt(
@@ -207,10 +239,16 @@ data class Debt(
             localDate = p.localDate,
             comment = p.comment,
             expenseAccountId = null,
-            settlement = p.settlement,
+            settlements = p.settlements,
         )
     }
 }
+
+/** Одно погашение вместе с долгом, к которому оно относится — для ленты операций. */
+data class SettledDebt(
+    val debt: Debt,
+    val settlement: Settlement,
+)
 
 /**
  * Всё, что считается тратами, — одним списком расходов со знаком: расходы, возвраты (минус, в день возврата),
@@ -254,9 +292,9 @@ data class DebtSummary(
         fun of(debts: List<Debt>, persons: Map<Long, Person>, currency: CurrencyCode, rates: RateSnapshot?): DebtSummary {
             val open = debts.filter { !it.isSettled }
             fun convert(m: Money): Money? = if (m.currency == currency) m else rates?.convertOrNull(m, currency)
-            fun signed(d: Debt): Money? = convert(d.amount)?.let { if (d.ref.direction == DebtDirection.OWED_TO_ME) it else -it }
+            fun signed(d: Debt): Money? = convert(d.remainingAmount)?.let { if (d.ref.direction == DebtDirection.OWED_TO_ME) it else -it }
             fun total(direction: DebtDirection) = open.filter { it.ref.direction == direction }
-                .mapNotNull { convert(it.amount) }.fold(Money.zero(currency)) { acc, m -> acc + m }
+                .mapNotNull { convert(it.remainingAmount) }.fold(Money.zero(currency)) { acc, m -> acc + m }
 
             val people = open.groupBy { it.personId }.mapNotNull { (id, list) ->
                 val person = persons[id] ?: return@mapNotNull null
@@ -273,7 +311,7 @@ data class DebtSummary(
                 owedToMe = total(DebtDirection.OWED_TO_ME),
                 iOwe = total(DebtDirection.I_OWE),
                 people = people,
-                missingRates = open.any { convert(it.amount) == null },
+                missingRates = open.any { convert(it.remainingAmount) == null },
             )
         }
     }

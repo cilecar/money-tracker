@@ -305,3 +305,89 @@ object Migration6To7 : Migration(6, 7) {
         db.execSQL("ALTER TABLE `captured_purchase` ADD COLUMN `foreign_amount_minor` INTEGER")
     }
 }
+
+/**
+ * 7 → 8: частичные погашения долгов. Погашения переезжают из встроенных колонок `expense_share` и `paid_for_me`
+ * в отдельную таблицу `debt_settlement` (много погашений на один долг). Существующие погашения переносятся
+ * как полные (`debt_amount_minor = amount_minor` исходного долга).
+ */
+object Migration7To8 : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `debt_settlement` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`share_id` INTEGER, `paid_for_me_id` INTEGER, `account_id` INTEGER NOT NULL, " +
+                "`amount_minor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `debt_amount_minor` INTEGER NOT NULL, " +
+                "`occurred_at` INTEGER NOT NULL, `local_date` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`share_id`) REFERENCES `expense_share`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                "FOREIGN KEY(`paid_for_me_id`) REFERENCES `paid_for_me`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                "FOREIGN KEY(`account_id`) REFERENCES `account`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_debt_settlement_share_id` ON `debt_settlement` (`share_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_debt_settlement_paid_for_me_id` ON `debt_settlement` (`paid_for_me_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_debt_settlement_account_id` ON `debt_settlement` (`account_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_debt_settlement_local_date` ON `debt_settlement` (`local_date`)")
+
+        db.execSQL(
+            """
+            INSERT INTO debt_settlement (share_id, paid_for_me_id, account_id, amount_minor, currency, debt_amount_minor, occurred_at, local_date, created_at)
+            SELECT id, NULL, settle_account_id, settle_amount_minor, settle_currency, amount_minor, settled_at, settled_local_date, updated_at
+            FROM expense_share
+            WHERE settled_at IS NOT NULL
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            INSERT INTO debt_settlement (share_id, paid_for_me_id, account_id, amount_minor, currency, debt_amount_minor, occurred_at, local_date, created_at)
+            SELECT NULL, id, settle_account_id, settle_amount_minor, settle_currency, amount_minor, settled_at, settled_local_date, updated_at
+            FROM paid_for_me
+            WHERE settled_at IS NOT NULL
+            """.trimIndent(),
+        )
+
+        // Пересоздаём expense_share и paid_for_me без старых колонок погашения (SQLite не даёт DROP COLUMN с FK).
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `expense_share_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`expense_id` INTEGER NOT NULL, `person_id` INTEGER NOT NULL, `amount_minor` INTEGER NOT NULL, " +
+                "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`expense_id`) REFERENCES `expense`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`person_id`) REFERENCES `person`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        )
+        db.execSQL(
+            "INSERT INTO expense_share_new (id, expense_id, person_id, amount_minor, created_at, updated_at) " +
+                "SELECT id, expense_id, person_id, amount_minor, created_at, updated_at FROM expense_share",
+        )
+        db.execSQL("DROP TABLE expense_share")
+        db.execSQL("ALTER TABLE expense_share_new RENAME TO expense_share")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_expense_share_expense_id_person_id` ON `expense_share` (`expense_id`, `person_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_expense_share_person_id` ON `expense_share` (`person_id`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `paid_for_me_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`person_id` INTEGER NOT NULL, `amount_minor` INTEGER NOT NULL, `currency` TEXT NOT NULL, " +
+                "`category_id` INTEGER NOT NULL, `occurred_at` INTEGER NOT NULL, `local_date` INTEGER NOT NULL, " +
+                "`comment` TEXT, `rate_rsd_per_eur` TEXT, `rate_rub_per_eur` TEXT, `rate_usdt_per_eur` TEXT, " +
+                "`rate_date` INTEGER, `rsd_minor` INTEGER, `eur_minor` INTEGER, `rub_minor` INTEGER, " +
+                "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`person_id`) REFERENCES `person`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                "FOREIGN KEY(`category_id`) REFERENCES `category`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        )
+        db.execSQL(
+            "INSERT INTO paid_for_me_new (id, person_id, amount_minor, currency, category_id, occurred_at, local_date, " +
+                "comment, rate_rsd_per_eur, rate_rub_per_eur, rate_usdt_per_eur, rate_date, rsd_minor, eur_minor, rub_minor, " +
+                "created_at, updated_at) " +
+                "SELECT id, person_id, amount_minor, currency, category_id, occurred_at, local_date, " +
+                "comment, rate_rsd_per_eur, rate_rub_per_eur, rate_usdt_per_eur, rate_date, rsd_minor, eur_minor, rub_minor, " +
+                "created_at, updated_at FROM paid_for_me",
+        )
+        db.execSQL("DROP TABLE paid_for_me")
+        db.execSQL("ALTER TABLE paid_for_me_new RENAME TO paid_for_me")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_paid_for_me_person_id` ON `paid_for_me` (`person_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_paid_for_me_local_date` ON `paid_for_me` (`local_date`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_paid_for_me_category_id` ON `paid_for_me` (`category_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_paid_for_me_rate_date` ON `paid_for_me` (`rate_date`)")
+
+        db.query("PRAGMA foreign_key_check").use { c ->
+            check(!c.moveToFirst()) { "Migration 7→8 broke foreign key in table ${c.getString(0)}" }
+        }
+    }
+}

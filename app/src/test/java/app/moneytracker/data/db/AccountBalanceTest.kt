@@ -349,7 +349,7 @@ class AccountBalanceTest {
 
     // --- Долги: баланс меняют только погашения ---
 
-    private val debts by lazy { app.moneytracker.data.repository.DebtRepositoryImpl(db, db.debtDao(), clock) }
+    private val debts by lazy { app.moneytracker.data.repository.DebtRepositoryImpl(db, db.debtDao()) }
     private suspend fun person() = app.moneytracker.data.repository.PersonRepositoryImpl(db.personDao())
         .upsert(app.moneytracker.domain.model.Person(name = "Петя"))
 
@@ -412,5 +412,15 @@ class AccountBalanceTest {
         debts.settle(ref, settlement(id, 10_00))
         assertTrue(accounts.hasOperations(id))
         assertEquals(1, accounts.usage(id).settlements)
+    }
+
+    @Test
+    fun multiplePartialSettlementsSumIntoBalance() = runTest {
+        val id = card(opening = 100_00)
+        val ref = dinnerWithShare(id, person())
+        debts.settle(ref, settlement(id, 4_00, at = "2026-10-05T10:00:00Z"))
+        debts.settle(ref, settlement(id, 6_00, at = "2026-10-06T10:00:00Z"))
+        assertEquals(Money(80_00, CurrencyCode.EUR), balance(id).balance)
+        assertEquals(2, accounts.usage(id).settlements)
     }
 }

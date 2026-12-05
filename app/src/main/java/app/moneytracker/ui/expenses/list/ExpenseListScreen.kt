@@ -226,8 +226,8 @@ fun ExpenseListScreen(
                 stickyHeader(key = "day-${section.date}") { DayHeader(section, state.today) }
                 items(section.items, key = { it.key }) { item ->
                     when (item) {
-                        // С погашенной долей не смахнуть: сначала отменить погашение в карточке человека.
-                        is ExpenseItem -> if (item.details.shares.any { it.isSettled }) {
+                        // С погашенной (даже частично) долей не смахнуть: сначала отменить погашение в карточке человека.
+                        is ExpenseItem -> if (item.details.shares.any { it.hasSettlements }) {
                             ExpenseRow(item.details, state.displayCurrency, onClick = { onEdit(item.details.expense.id) })
                         } else {
                             SwipeToDelete(onDelete = { viewModel.delete(item.details.expense.id) }) {
@@ -244,7 +244,7 @@ fun ExpenseListScreen(
                             TransferRow(item, onClick = { onEditTransfer(item.transfer.id) })
                         }
                         // Погашенную не смахнуть: удаление вернуло бы деньги на счёт. Сначала отменить погашение.
-                        is PaidForMeItem -> if (item.paidForMe.settlement != null) {
+                        is PaidForMeItem -> if (item.paidForMe.hasSettlements) {
                             PaidForMeRow(item, state.displayCurrency, onClick = { onEditPaidForMe(item.paidForMe.id) })
                         } else {
                             SwipeToDelete(onDelete = { viewModel.deletePaidForMe(item.paidForMe.id) }) {

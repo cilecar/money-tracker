@@ -413,6 +413,23 @@
     <string name="debt_settle_in_title">Debt repaid to you</string>
     <string name="debt_settle_out_title">Debt repaid</string>
     <string name="debt_settle_amount">Amount on the account</string>
+    <string name="debt_settle_by_amount">Settle by amount</string>
+    <string name="debt_settle_by_amount_in">Repaid to me</string>
+    <string name="debt_settle_by_amount_out">I repaid</string>
+    <string name="debt_settle_by_amount_preview">Operations to settle (oldest first):</string>
+    <string name="debt_settle_by_amount_closes">fully settled</string>
+    <string name="debt_settle_by_amount_remaining">%1$s left</string>
+    <string name="debt_settle_by_amount_unallocated">Over debt: %1$s — only %2$s will be recorded</string>
+    <string name="debt_settle_by_amount_no_rates">Skipped without rate: %1$d</string>
+    <string name="debt_settle_by_amount_empty">Nothing to settle — check amount or exchange rates</string>
+    <string name="debt_remaining_of">%1$s of %2$s</string>
+    <string name="debt_settled_partial_hint">Partial — %1$s left</string>
+    <plurals name="debt_settled_payments">
+        <item quantity="one">%1$d payment</item>
+        <item quantity="other">%1$d payments</item>
+    </plurals>
+    <string name="debt_unsettle_all">Undo all</string>
+    <string name="debt_unsettle_choose">Choose a payment to undo or undo all. The account balance will change.</string>
     <string name="transfer_new">New transfer</string>
     <string name="transfer_edit">Transfer</string>
     <string name="transfer_deleted">Transfer deleted</string>

@@ -14,8 +14,8 @@ abstract class FeedDao {
             OR EXISTS(SELECT 1 FROM income WHERE local_date < :day)
             OR EXISTS(SELECT 1 FROM refund WHERE local_date < :day)
             OR EXISTS(SELECT 1 FROM transfer WHERE local_date < :day)
-            OR EXISTS(SELECT 1 FROM paid_for_me WHERE local_date < :day OR settled_local_date < :day)
-            OR EXISTS(SELECT 1 FROM expense_share WHERE settled_local_date < :day)
+            OR EXISTS(SELECT 1 FROM paid_for_me WHERE local_date < :day)
+            OR EXISTS(SELECT 1 FROM debt_settlement WHERE local_date < :day)
         """,
     )
     abstract fun observeHasOperationsBefore(day: Long): Flow<Boolean>

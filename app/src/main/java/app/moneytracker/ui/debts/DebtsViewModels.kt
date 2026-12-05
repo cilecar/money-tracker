@@ -1,7 +1,6 @@
 package app.moneytracker.ui.debts
 
 import android.util.Log
-import app.moneytracker.ui.common.runCatchingNonCancellation
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,21 +8,26 @@ import androidx.navigation.toRoute
 import app.moneytracker.domain.model.Account
 import app.moneytracker.domain.model.Category
 import app.moneytracker.domain.model.Debt
+import app.moneytracker.domain.model.DebtDirection
 import app.moneytracker.domain.model.DebtRef
 import app.moneytracker.domain.model.DebtSummary
-import app.moneytracker.domain.model.Money
 import app.moneytracker.domain.model.Person
 import app.moneytracker.domain.model.RateSnapshot
+import app.moneytracker.domain.model.RepaymentPlan
+import app.moneytracker.domain.model.planDebtRepayment
 import app.moneytracker.domain.repository.AccountRepository
 import app.moneytracker.domain.repository.CategoryRepository
 import app.moneytracker.domain.repository.DebtRepository
 import app.moneytracker.domain.repository.ExchangeRateRepository
 import app.moneytracker.domain.repository.PersonRepository
 import app.moneytracker.domain.repository.SettingsRepository
+import app.moneytracker.domain.usecase.DeleteSettlementUseCase
 import app.moneytracker.domain.usecase.ObserveDebtsUseCase
 import app.moneytracker.domain.usecase.SavePersonUseCase
 import app.moneytracker.domain.usecase.SettleDebtUseCase
+import app.moneytracker.domain.usecase.SettleDebtsByAmountUseCase
 import app.moneytracker.domain.usecase.UnsettleDebtUseCase
+import app.moneytracker.ui.common.runCatchingNonCancellation
 import app.moneytracker.ui.expenses.edit.parseShareAmount
 import app.moneytracker.ui.expenses.edit.toDraftText
 import app.moneytracker.ui.navigation.PersonDebtsRoute
@@ -86,14 +90,47 @@ data class PersonDebtsUiState(
     val defaultAccountId: Long? = null,
     val rates: RateSnapshot? = null,
 ) {
+    val hasOpenOwedToMe: Boolean get() = open.any { it.debt.ref.direction == DebtDirection.OWED_TO_ME }
+    val hasOpenIOwe: Boolean get() = open.any { it.debt.ref.direction == DebtDirection.I_OWE }
+
     /** Счёт погашения по умолчанию: счёт расхода («мне должны»), иначе счёт по умолчанию. */
     fun defaultAccountFor(debt: Debt): Account? =
         accounts.firstOrNull { it.id == debt.expenseAccountId } ?: accounts.firstOrNull { it.id == defaultAccountId } ?: accounts.firstOrNull()
 
-    /** Сумма погашения по умолчанию: та же при совпадении валют, иначе — по текущему курсу. */
-    fun defaultAmountText(debt: Debt, account: Account): String = when {
-        debt.amount.currency == account.currency -> debt.amount.toDraftText()
-        else -> rates?.convertOrNull(debt.amount, account.currency)?.toDraftText().orEmpty()
+    /** Счёт по умолчанию для группового погашения: самый частый счёт открытых долгов или счёт по умолчанию. */
+    fun defaultAccountFor(direction: DebtDirection): Account? {
+        val activeIds = accounts.map { it.id }.toSet()
+        val preferred = if (direction == DebtDirection.OWED_TO_ME) {
+            open.asSequence()
+                .filter { it.debt.ref.direction == direction }
+                .mapNotNull { it.debt.expenseAccountId }
+                .filter { it in activeIds }
+                .groupingBy { it }
+                .eachCount()
+                .maxByOrNull { it.value }
+                ?.key
+        } else {
+            null
+        }
+        return accounts.firstOrNull { it.id == preferred }
+            ?: accounts.firstOrNull { it.id == defaultAccountId }
+            ?: accounts.firstOrNull()
+    }
+
+    /** Сумма погашения по умолчанию — остаток долга: та же при совпадении валют, иначе по текущему курсу. */
+    fun defaultAmountText(debt: Debt, account: Account): String {
+        val rem = debt.remainingAmount
+        return when {
+            rem.currency == account.currency -> rem.toDraftText()
+            else -> rates?.convertOrNull(rem, account.currency)?.toDraftText().orEmpty()
+        }
+    }
+
+    /** Живой предпросмотр распределения введённой суммы по открытым долгам (FIFO). */
+    fun previewRepayment(direction: DebtDirection, account: Account?, amountText: String): RepaymentPlan? {
+        val acc = account ?: return null
+        val payment = parseShareAmount(amountText, acc.currency)?.takeIf { it.minor > 0 } ?: return null
+        return planDebtRepayment(open.map { it.debt }, direction, payment, rates)
     }
 }
 
@@ -107,7 +144,9 @@ class PersonDebtsViewModel @Inject constructor(
     rates: ExchangeRateRepository,
     settings: SettingsRepository,
     private val settle: SettleDebtUseCase,
+    private val settleByAmount: SettleDebtsByAmountUseCase,
     private val unsettle: UnsettleDebtUseCase,
+    private val deleteSettlement: DeleteSettlementUseCase,
     private val savePerson: SavePersonUseCase,
     private val clock: Clock,
 ) : ViewModel() {
@@ -129,7 +168,7 @@ class PersonDebtsViewModel @Inject constructor(
         PersonDebtsUiState(
             person = person,
             open = list.filter { !it.isSettled }.sortedByDescending { it.localDate }.map(::row),
-            settled = list.filter { it.isSettled }.sortedByDescending { it.settlement?.occurredAt }.map(::row),
+            settled = list.filter { it.isSettled }.sortedByDescending { it.lastSettledAt }.map(::row),
             accounts = refs.accounts,
             defaultAccountId = refs.defaultAccountId,
             rates = refs.rates,
@@ -147,9 +186,27 @@ class PersonDebtsViewModel @Inject constructor(
         return true
     }
 
+    /** @return false — сумма не разобрана (диалог остаётся открытым). */
+    fun settleByAmount(direction: DebtDirection, account: Account, amountText: String, dateTime: LocalDateTime): Boolean {
+        val amount = parseShareAmount(amountText, account.currency)?.takeIf { it.minor > 0 } ?: return false
+        viewModelScope.launch {
+            runCatchingNonCancellation {
+                settleByAmount(personId, direction, account.id, amount, dateTime.atZone(clock.zone).toInstant())
+            }.onFailure { Log.w(TAG, "Settle by amount for person $personId failed", it) }
+        }
+        return true
+    }
+
     fun unsettle(ref: DebtRef) {
         viewModelScope.launch {
             runCatchingNonCancellation { unsettle.invoke(ref) }.onFailure { Log.w(TAG, "Unsettle $ref failed", it) }
+        }
+    }
+
+    fun deleteSettlement(settlementId: Long) {
+        viewModelScope.launch {
+            runCatchingNonCancellation { deleteSettlement.invoke(settlementId) }
+                .onFailure { Log.w(TAG, "Delete settlement $settlementId failed", it) }
         }
     }
 

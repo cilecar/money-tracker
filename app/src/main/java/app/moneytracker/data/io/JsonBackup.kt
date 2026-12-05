@@ -81,6 +81,9 @@ class JsonBackup(
         // Все чтения — в одной транзакции: иначе запись между запросами (новая категория и расход в ней,
         // регулярный платёж) даст файл, где расход ссылается на категорию, которой в файле нет.
         val dto = db.withTransaction {
+            val allSettlements = db.debtDao().getAllSettlements()
+            val settlementsByShare = allSettlements.groupBy { it.shareId }
+            val settlementsByPaid = allSettlements.groupBy { it.paidForMeId }
             BackupDto(
                 format = BackupDto.FORMAT,
                 version = BackupDto.VERSION,
@@ -155,16 +158,32 @@ class JsonBackup(
                     )
                 },
                 persons = db.personDao().getAll().map { PersonDto(it.id, it.name, it.archived, it.sortOrder) },
-                expenseShares = db.debtDao().getAllShares().map {
+                expenseShares = db.debtDao().getAllShares().map { share ->
                     ExpenseShareDto(
-                        it.id, it.expenseId, it.personId, it.amountMinor, it.settlement?.toDomain()?.toDto(),
-                        it.createdAt.toString(), it.updatedAt.toString(),
+                        id = share.id,
+                        expenseId = share.expenseId,
+                        personId = share.personId,
+                        amountMinor = share.amountMinor,
+                        settlements = settlementsByShare[share.id].orEmpty().map { it.toDto() },
+                        createdAt = share.createdAt.toString(),
+                        updatedAt = share.updatedAt.toString(),
                     )
                 },
-                paidForMe = db.debtDao().getAllPaidForMe().map { it.toDomain() }.map { p ->
+                paidForMe = db.debtDao().getAllPaidForMe().map { entity ->
+                    val p = entity.toDomain()
                     PaidForMeDto(
-                        p.id, p.personId, p.amount.minor, p.amount.currency.name, p.categoryId, p.occurredAt.toString(), p.localDate.toString(),
-                        p.comment, p.rates?.toDto(), p.settlement?.toDto(), p.createdAt.toString(), p.updatedAt.toString(),
+                        id = p.id,
+                        personId = p.personId,
+                        amountMinor = p.amount.minor,
+                        currency = p.amount.currency.name,
+                        categoryId = p.categoryId,
+                        occurredAt = p.occurredAt.toString(),
+                        localDate = p.localDate.toString(),
+                        comment = p.comment,
+                        rates = p.rates?.toDto(),
+                        settlements = settlementsByPaid[p.id].orEmpty().map { it.toDto() },
+                        createdAt = p.createdAt.toString(),
+                        updatedAt = p.updatedAt.toString(),
                     )
                 },
                 chains = db.receiptDao().allChains().map { ChainDto(it.id, it.taxId, it.officialName, it.shortName, it.defaultCategoryId) },
@@ -226,6 +245,9 @@ class JsonBackup(
                     parsed.persons.forEach { db.personDao().upsert(it) }
                     db.debtDao().insertShares(parsed.shares.map { it.toEntity() })
                     parsed.paidForMe.forEach { db.debtDao().insertPaidForMe(it.toEntity()) }
+                    val settlementEntities = parsed.shares.flatMap { share -> share.settlements.map { it.toEntity(shareId = share.id) } } +
+                        parsed.paidForMe.flatMap { p -> p.settlements.map { it.toEntity(paidForMeId = p.id) } }
+                    if (settlementEntities.isNotEmpty()) db.debtDao().insertSettlements(settlementEntities)
                     parsed.merchantRules.forEach { db.captureDao().saveRule(it) }
                     // Чеки — после категорий и расходов, на которые ссылаются.
                     parsed.receipts.chains.forEach { db.receiptDao().insertChain(it) }
@@ -492,18 +514,50 @@ class JsonBackup(
         // Пустое имя приложение не даёт ввести — в файле это порча.
         val persons = dto.persons.map { PersonEntity(it.id, it.name.trim().ifEmpty { inconsistent() }, it.archived, it.sortOrder) }
         val personIds = unique(persons.map { it.id })
-        // Погашение — в валюте своего счёта: на этом держится баланс.
-        fun settlement(s: SettlementDto?) = s?.let {
-            if (it.accountId !in methodIds || currency(it.currency) != accountCurrency[it.accountId]) inconsistent()
-            Settlement(it.accountId, Money(positive(it.amountMinor), currency(it.currency)), Instant.parse(it.occurredAt), LocalDate.parse(it.localDate))
+        // Погашение — в валюте своего счёта: на этом держится баланс; сумма погашений не больше самого долга.
+        fun parseSettlements(list: List<DebtSettlementDto>, legacy: SettlementDto?, debtAmount: Money): List<Settlement> {
+            val result = when {
+                list.isNotEmpty() -> list.map { s ->
+                    if (s.accountId !in methodIds || currency(s.currency) != accountCurrency[s.accountId]) inconsistent()
+                    val occurred = Instant.parse(s.occurredAt)
+                    Settlement(
+                        id = s.id,
+                        accountId = s.accountId,
+                        amount = Money(positive(s.amountMinor), currency(s.currency)),
+                        debtAmount = Money(positive(s.debtAmountMinor), debtAmount.currency),
+                        occurredAt = occurred,
+                        localDate = LocalDate.parse(s.localDate),
+                        createdAt = s.createdAt?.let(Instant::parse) ?: occurred,
+                    )
+                }
+                legacy != null -> {
+                    if (legacy.accountId !in methodIds || currency(legacy.currency) != accountCurrency[legacy.accountId]) inconsistent()
+                    val occurred = Instant.parse(legacy.occurredAt)
+                    listOf(
+                        Settlement(
+                            id = 0,
+                            accountId = legacy.accountId,
+                            amount = Money(positive(legacy.amountMinor), currency(legacy.currency)),
+                            debtAmount = debtAmount,
+                            occurredAt = occurred,
+                            localDate = LocalDate.parse(legacy.localDate),
+                            createdAt = occurred,
+                        ),
+                    )
+                }
+                else -> emptyList()
+            }
+            if (result.sumOf { it.debtAmount.minor } > debtAmount.minor) inconsistent()
+            return result
         }
         val expensesById = expenses.associateBy { it.id }
         val shares = dto.expenseShares.map {
             val expense = expensesById[it.expenseId] ?: inconsistent()
             if (it.personId !in personIds) inconsistent()
+            val amount = Money(positive(it.amountMinor), expense.amount.currency)
             ExpenseShare(
                 id = it.id, expenseId = it.expenseId, personId = it.personId,
-                amount = Money(positive(it.amountMinor), expense.amount.currency), settlement = settlement(it.settlement),
+                amount = amount, settlements = parseSettlements(it.settlements, it.settlement, amount),
                 createdAt = Instant.parse(it.createdAt), updatedAt = Instant.parse(it.updatedAt),
             )
         }
@@ -519,11 +573,13 @@ class JsonBackup(
             PaidForMe(
                 id = it.id, personId = it.personId, amount = amount, categoryId = it.categoryId,
                 occurredAt = Instant.parse(it.occurredAt), localDate = LocalDate.parse(it.localDate), comment = it.comment,
-                rates = snapshot, converted = snapshot?.convertAll(amount), settlement = settlement(it.settlement),
+                rates = snapshot, converted = snapshot?.convertAll(amount), settlements = parseSettlements(it.settlements, it.settlement, amount),
                 createdAt = Instant.parse(it.createdAt), updatedAt = Instant.parse(it.updatedAt),
             )
         }
         unique(paidForMe.map { it.id })
+        val explicitSettlementIds = (shares.flatMap { it.settlements } + paidForMe.flatMap { it.settlements }).map { it.id }.filter { it != 0L }
+        unique(explicitSettlementIds)
         return Parsed(
             categories, methods, expenses, budgets, alerts, recurring, rates, adjustments, incomeCategories, incomes, refunds, transfers,
             merchantRules, persons, shares, paidForMe, parseReceipts(dto, categoryIds, expenses.map { it.id }.toSet()),
@@ -535,8 +591,16 @@ class JsonBackup(
     private fun RateSnapshot.toDto() =
         RatesDto(rsdPerEur.toPlainString(), rubPerEur.toPlainString(), date.toString(), usdtPerEur?.toPlainString())
 
-    private fun Settlement.toDto() =
-        SettlementDto(accountId, amount.minor, amount.currency.name, occurredAt.toString(), localDate.toString())
+    private fun app.moneytracker.data.db.entity.DebtSettlementEntity.toDto() = DebtSettlementDto(
+        id = id,
+        accountId = accountId,
+        amountMinor = amountMinor,
+        currency = currency.name,
+        debtAmountMinor = debtAmountMinor,
+        occurredAt = occurredAt.toString(),
+        localDate = localDate.toString(),
+        createdAt = createdAt.toString(),
+    )
 
     private fun RatesDto.toSnapshot() =
         RateSnapshot(BigDecimal(rsdPerEur), BigDecimal(rubPerEur), LocalDate.parse(date), usdtPerEur?.let(::BigDecimal))

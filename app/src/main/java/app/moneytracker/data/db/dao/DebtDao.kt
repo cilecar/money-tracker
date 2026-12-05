@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
 import androidx.room.Upsert
+import app.moneytracker.data.db.entity.DebtSettlementEntity
 import app.moneytracker.data.db.entity.ExpenseShareEntity
 import app.moneytracker.data.db.entity.PaidForMeEntity
 import app.moneytracker.data.db.entity.PersonEntity
@@ -50,6 +51,18 @@ data class ShareRow(
     @ColumnInfo(name = "e_account_id") val expenseAccountId: Long,
 )
 
+/** Одно погашение доли вместе с данными доли и расхода — для ленты операций. */
+data class ShareSettlementRow(
+    @Embedded val shareRow: ShareRow,
+    @Embedded(prefix = "ds_") val settlement: DebtSettlementEntity,
+)
+
+/** Одно погашение записи «за меня заплатили» — для ленты операций. */
+data class PaidForMeSettlementRow(
+    @Embedded val paidForMe: PaidForMeEntity,
+    @Embedded(prefix = "ds_") val settlement: DebtSettlementEntity,
+)
+
 @Dao
 abstract class DebtDao {
     // --- Доли ---
@@ -65,8 +78,8 @@ abstract class DebtDao {
     @Query("$SHARE_ROW WHERE :personId = 0 OR s.person_id = :personId ORDER BY e.local_date DESC, s.id DESC")
     abstract fun observeShareDebts(personId: Long): Flow<List<ShareRow>>
 
-    @Query("$SHARE_ROW WHERE s.settled_local_date BETWEEN :from AND :to ORDER BY s.settled_at DESC, s.id DESC")
-    abstract fun observeSettledShares(from: Long, to: Long): Flow<List<ShareRow>>
+    @Query("$SHARE_ROW WHERE s.person_id = :personId ORDER BY e.local_date ASC, s.id ASC")
+    abstract suspend fun shareDebtsForPerson(personId: Long): List<ShareRow>
 
     @Query("$SHARE_ROW WHERE s.id = :id")
     abstract suspend fun shareRow(id: Long): ShareRow?
@@ -77,27 +90,14 @@ abstract class DebtDao {
     @Insert
     abstract suspend fun insertShares(shares: List<ExpenseShareEntity>)
 
-    @Query("DELETE FROM expense_share WHERE expense_id = :expenseId AND settled_at IS NULL")
+    /** Удаляет только доли без каких-либо погашений (даже частичных). */
+    @Query(
+        """
+        DELETE FROM expense_share WHERE expense_id = :expenseId
+            AND NOT EXISTS (SELECT 1 FROM debt_settlement WHERE share_id = expense_share.id)
+        """,
+    )
     abstract suspend fun deleteUnsettledShares(expenseId: Long)
-
-    /** Compare-and-set: погашает, только если доля ещё открыта. @return 1 — погашено. */
-    @Query(
-        """
-        UPDATE expense_share SET settled_at = :at, settled_local_date = :date, settle_account_id = :accountId,
-            settle_amount_minor = :amountMinor, settle_currency = :currency, updated_at = :now
-        WHERE id = :id AND settled_at IS NULL
-        """,
-    )
-    abstract suspend fun settleShare(id: Long, at: Instant, date: LocalDate, accountId: Long, amountMinor: Long, currency: CurrencyCode, now: Instant): Int
-
-    @Query(
-        """
-        UPDATE expense_share SET settled_at = NULL, settled_local_date = NULL, settle_account_id = NULL,
-            settle_amount_minor = NULL, settle_currency = NULL, updated_at = :now
-        WHERE id = :id
-        """,
-    )
-    abstract suspend fun unsettleShare(id: Long, now: Instant)
 
     // --- «За меня заплатили» ---
 
@@ -108,8 +108,8 @@ abstract class DebtDao {
     @Query("SELECT * FROM paid_for_me WHERE :personId = 0 OR person_id = :personId ORDER BY local_date DESC, id DESC")
     abstract fun observePaidForMeDebts(personId: Long): Flow<List<PaidForMeEntity>>
 
-    @Query("SELECT * FROM paid_for_me WHERE settled_local_date BETWEEN :from AND :to ORDER BY settled_at DESC, id DESC")
-    abstract fun observeSettledPaidForMe(from: Long, to: Long): Flow<List<PaidForMeEntity>>
+    @Query("SELECT * FROM paid_for_me WHERE person_id = :personId ORDER BY local_date ASC, id ASC")
+    abstract suspend fun paidForMeDebtsForPerson(personId: Long): List<PaidForMeEntity>
 
     @Query("SELECT * FROM paid_for_me WHERE id = :id")
     abstract suspend fun getPaidForMe(id: Long): PaidForMeEntity?
@@ -152,29 +152,104 @@ abstract class DebtDao {
         updatedAt: Instant,
     ): Int
 
-    @Query(
-        """
-        UPDATE paid_for_me SET settled_at = :at, settled_local_date = :date, settle_account_id = :accountId,
-            settle_amount_minor = :amountMinor, settle_currency = :currency, updated_at = :now
-        WHERE id = :id AND settled_at IS NULL
-        """,
-    )
-    abstract suspend fun settlePaidForMe(id: Long, at: Instant, date: LocalDate, accountId: Long, amountMinor: Long, currency: CurrencyCode, now: Instant): Int
+    // --- Погашения ---
+
+    @Query("SELECT * FROM debt_settlement ORDER BY occurred_at ASC, id ASC")
+    abstract suspend fun getAllSettlements(): List<DebtSettlementEntity>
 
     @Query(
         """
-        UPDATE paid_for_me SET settled_at = NULL, settled_local_date = NULL, settle_account_id = NULL,
-            settle_amount_minor = NULL, settle_currency = NULL, updated_at = :now
-        WHERE id = :id
+        SELECT ds.* FROM debt_settlement ds
+        JOIN expense_share s ON s.id = ds.share_id
+        WHERE :personId = 0 OR s.person_id = :personId
+        ORDER BY ds.occurred_at ASC, ds.id ASC
         """,
     )
-    abstract suspend fun unsettlePaidForMe(id: Long, now: Instant)
+    abstract fun observeSettlementsForShares(personId: Long): Flow<List<DebtSettlementEntity>>
+
+    @Query(
+        """
+        SELECT ds.* FROM debt_settlement ds
+        JOIN paid_for_me p ON p.id = ds.paid_for_me_id
+        WHERE :personId = 0 OR p.person_id = :personId
+        ORDER BY ds.occurred_at ASC, ds.id ASC
+        """,
+    )
+    abstract fun observeSettlementsForPaidForMe(personId: Long): Flow<List<DebtSettlementEntity>>
+
+    @Query("SELECT ds.* FROM debt_settlement ds JOIN expense_share s ON s.id = ds.share_id WHERE s.person_id = :personId ORDER BY ds.occurred_at ASC, ds.id ASC")
+    abstract suspend fun settlementsForSharePerson(personId: Long): List<DebtSettlementEntity>
+
+    @Query("SELECT ds.* FROM debt_settlement ds JOIN paid_for_me p ON p.id = ds.paid_for_me_id WHERE p.person_id = :personId ORDER BY ds.occurred_at ASC, ds.id ASC")
+    abstract suspend fun settlementsForPaidForMePerson(personId: Long): List<DebtSettlementEntity>
+
+    @Query("SELECT * FROM debt_settlement WHERE share_id = :shareId ORDER BY occurred_at ASC, id ASC")
+    abstract suspend fun settlementsForShare(shareId: Long): List<DebtSettlementEntity>
+
+    @Query("SELECT * FROM debt_settlement WHERE share_id IN (:shareIds) ORDER BY occurred_at ASC, id ASC")
+    abstract suspend fun settlementsForShares(shareIds: List<Long>): List<DebtSettlementEntity>
+
+    @Query("SELECT * FROM debt_settlement WHERE paid_for_me_id = :paidForMeId ORDER BY occurred_at ASC, id ASC")
+    abstract suspend fun settlementsForPaidForMe(paidForMeId: Long): List<DebtSettlementEntity>
+
+    @Query("SELECT COALESCE(SUM(debt_amount_minor), 0) FROM debt_settlement WHERE share_id = :shareId")
+    abstract suspend fun settledDebtAmountForShare(shareId: Long): Long
+
+    @Query("SELECT COALESCE(SUM(debt_amount_minor), 0) FROM debt_settlement WHERE paid_for_me_id = :paidForMeId")
+    abstract suspend fun settledDebtAmountForPaidForMe(paidForMeId: Long): Long
+
+    @Query(
+        """
+        SELECT s.*, e.currency AS e_currency, e.category_id AS e_category_id, e.local_date AS e_local_date,
+            e.comment AS e_comment, e.account_id AS e_account_id,
+            $DS_COLS
+        FROM debt_settlement ds
+        JOIN expense_share s ON s.id = ds.share_id
+        JOIN expense e ON e.id = s.expense_id
+        WHERE ds.local_date BETWEEN :from AND :to
+        ORDER BY ds.occurred_at DESC, ds.id DESC
+        """,
+    )
+    abstract fun observeShareSettlementsBetween(from: Long, to: Long): Flow<List<ShareSettlementRow>>
+
+    @Query(
+        """
+        SELECT p.*, $DS_COLS
+        FROM debt_settlement ds
+        JOIN paid_for_me p ON p.id = ds.paid_for_me_id
+        WHERE ds.local_date BETWEEN :from AND :to
+        ORDER BY ds.occurred_at DESC, ds.id DESC
+        """,
+    )
+    abstract fun observePaidForMeSettlementsBetween(from: Long, to: Long): Flow<List<PaidForMeSettlementRow>>
+
+    @Insert
+    abstract suspend fun insertSettlement(entity: DebtSettlementEntity): Long
+
+    @Insert
+    abstract suspend fun insertSettlements(entities: List<DebtSettlementEntity>)
+
+    @Query("DELETE FROM debt_settlement WHERE id = :id")
+    abstract suspend fun deleteSettlement(id: Long)
+
+    @Query("DELETE FROM debt_settlement WHERE share_id = :shareId")
+    abstract suspend fun deleteSettlementsForShare(shareId: Long)
+
+    @Query("DELETE FROM debt_settlement WHERE paid_for_me_id = :paidForMeId")
+    abstract suspend fun deleteSettlementsForPaidForMe(paidForMeId: Long)
 
     private companion object {
         const val SHARE_ROW = """
             SELECT s.*, e.currency AS e_currency, e.category_id AS e_category_id, e.local_date AS e_local_date,
                 e.comment AS e_comment, e.account_id AS e_account_id
             FROM expense_share s JOIN expense e ON e.id = s.expense_id
+        """
+
+        const val DS_COLS = """
+            ds.id AS ds_id, ds.share_id AS ds_share_id, ds.paid_for_me_id AS ds_paid_for_me_id,
+            ds.account_id AS ds_account_id, ds.amount_minor AS ds_amount_minor, ds.currency AS ds_currency,
+            ds.debt_amount_minor AS ds_debt_amount_minor, ds.occurred_at AS ds_occurred_at,
+            ds.local_date AS ds_local_date, ds.created_at AS ds_created_at
         """
     }
 }

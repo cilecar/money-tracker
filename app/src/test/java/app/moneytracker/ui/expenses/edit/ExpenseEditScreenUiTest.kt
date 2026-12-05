@@ -87,7 +87,7 @@ class ExpenseEditScreenUiTest {
     private val expenses = ExpenseRepositoryImpl(db, db.expenseDao())
     private val categories = CategoryRepositoryImpl(db.categoryDao())
     private val accounts = AccountRepositoryImpl(db.accountDao())
-    private val debts = DebtRepositoryImpl(db, db.debtDao(), clock)
+    private val debts = DebtRepositoryImpl(db, db.debtDao())
     private val persons = PersonRepositoryImpl(db.personDao())
     private val captures = CaptureRepositoryImpl(db.captureDao(), clock)
     private val receipts = ReceiptRepositoryImpl(db, db.receiptDao(), clock)

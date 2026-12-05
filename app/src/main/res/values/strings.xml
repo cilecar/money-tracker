@@ -457,6 +457,25 @@
     <string name="debt_settle_in_title">Вернули долг</string>
     <string name="debt_settle_out_title">Отдал долг</string>
     <string name="debt_settle_amount">Сумма на счёте</string>
+    <string name="debt_settle_by_amount">Погасить на сумму</string>
+    <string name="debt_settle_by_amount_in">Мне вернули</string>
+    <string name="debt_settle_by_amount_out">Я отдал</string>
+    <string name="debt_settle_by_amount_preview">Закроются операции (от старых к новым):</string>
+    <string name="debt_settle_by_amount_closes">закроется целиком</string>
+    <string name="debt_settle_by_amount_remaining">останется %1$s</string>
+    <string name="debt_settle_by_amount_unallocated">Сверх долга: %1$s — запишется только %2$s</string>
+    <string name="debt_settle_by_amount_no_rates">Пропущено долгов без курса: %1$d</string>
+    <string name="debt_settle_by_amount_empty">Не на что списать — проверьте сумму или курсы валют</string>
+    <string name="debt_remaining_of">%1$s из %2$s</string>
+    <string name="debt_settled_partial_hint">Частично — останется %1$s</string>
+    <plurals name="debt_settled_payments">
+        <item quantity="one">%1$d платёж</item>
+        <item quantity="few">%1$d платежа</item>
+        <item quantity="many">%1$d платежей</item>
+        <item quantity="other">%1$d платежа</item>
+    </plurals>
+    <string name="debt_unsettle_all">Отменить все</string>
+    <string name="debt_unsettle_choose">Выберите платёж для отмены или отмените все. Остаток счёта изменится.</string>
     <string name="transfer_new">Новый перевод</string>
     <string name="transfer_edit">Перевод</string>
     <string name="transfer_deleted">Перевод удалён</string>

@@ -102,7 +102,7 @@ class DebtTest {
     @Test
     fun `debt of share and of paid for me`() {
         val expense = dinner()
-        val settled = share().copy(settlement = Settlement.create(2, rsd(100000), at, ZoneOffset.UTC))
+        val settled = share().copy(settlements = listOf(Settlement.create(2, rsd(100000), at, ZoneOffset.UTC)))
         val owed = Debt.of(settled, expense)
         assertEquals(DebtRef(DebtDirection.OWED_TO_ME, 3), owed.ref)
         assertEquals(expense.accountId, owed.expenseAccountId)
@@ -120,9 +120,21 @@ class DebtTest {
     private val vasya = Person(id = 2, name = "Вася")
     private val persons = listOf(petya, vasya).associateBy { it.id }
 
-    private fun debt(id: Long, direction: DebtDirection, amount: Money, person: Long = 1, settled: Boolean = false) = Debt(
+    private fun debt(
+        id: Long,
+        direction: DebtDirection,
+        amount: Money,
+        person: Long = 1,
+        settled: Boolean = false,
+        settledMinor: Long? = null,
+    ) = Debt(
         ref = DebtRef(direction, id), personId = person, amount = amount, categoryId = 5, localDate = LocalDate.of(2026, 10, 12),
-        comment = null, expenseAccountId = null, settlement = if (settled) Settlement.create(1, rsd(100), at, ZoneOffset.UTC) else null,
+        comment = null, expenseAccountId = null,
+        settlements = when {
+            settled -> listOf(Settlement.create(1, amount, at, ZoneOffset.UTC))
+            settledMinor != null -> listOf(Settlement.create(1, Money(settledMinor, amount.currency), at, ZoneOffset.UTC))
+            else -> emptyList()
+        },
     )
 
     @Test
@@ -162,5 +174,15 @@ class DebtTest {
         val summary = DebtSummary.of(listOf(debt(1, DebtDirection.OWED_TO_ME, rsd(100), settled = true)), persons, CurrencyCode.RSD, rates)
         assertEquals(emptyList<PersonBalance>(), summary.people)
         assertEquals(rsd(0), summary.owedToMe)
+    }
+
+    @Test
+    fun `summary uses remaining amount for partially settled debts`() {
+        val summary = DebtSummary.of(
+            listOf(debt(1, DebtDirection.OWED_TO_ME, rsd(100000), settledMinor = 60000)),
+            persons, CurrencyCode.RSD, rates,
+        )
+        assertEquals(rsd(40000), summary.owedToMe)
+        assertEquals(listOf(petya to rsd(40000)), summary.people.map { it.person to it.net })
     }
 }

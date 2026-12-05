@@ -57,7 +57,7 @@ data class BackupDto(
 ) {
     companion object {
         const val FORMAT = "money-tracker-backup"
-        const val VERSION = 4
+        const val VERSION = 5
     }
 }
 
@@ -241,7 +241,7 @@ data class PersonDto(
     val sortOrder: Int = 0,
 )
 
-/** Сумма — в валюте счёта погашения. */
+/** Сумма — в валюте счёта погашения. Устаревший формат до v5 (одно полное погашение). */
 @Serializable
 data class SettlementDto(
     val accountId: Long,
@@ -249,6 +249,19 @@ data class SettlementDto(
     val currency: String,
     val occurredAt: String,
     val localDate: String,
+)
+
+/** Погашение долга (полное или частичное, v5): [amountMinor] в валюте счёта, [debtAmountMinor] в валюте долга. */
+@Serializable
+data class DebtSettlementDto(
+    val id: Long = 0,
+    val accountId: Long,
+    val amountMinor: Long,
+    val currency: String,
+    val debtAmountMinor: Long,
+    val occurredAt: String,
+    val localDate: String,
+    val createdAt: String? = null,
 )
 
 /** Валюта доли — валюта её расхода. */
@@ -259,6 +272,7 @@ data class ExpenseShareDto(
     val personId: Long,
     val amountMinor: Long,
     val settlement: SettlementDto? = null,
+    val settlements: List<DebtSettlementDto> = emptyList(),
     val createdAt: String,
     val updatedAt: String,
 )
@@ -275,6 +289,7 @@ data class PaidForMeDto(
     val comment: String? = null,
     val rates: RatesDto? = null,
     val settlement: SettlementDto? = null,
+    val settlements: List<DebtSettlementDto> = emptyList(),
     val createdAt: String,
     val updatedAt: String,
 )

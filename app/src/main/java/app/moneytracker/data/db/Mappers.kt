@@ -1,11 +1,13 @@
 package app.moneytracker.data.db
 
 import app.moneytracker.data.db.dao.ExpenseWithTags
+import app.moneytracker.data.db.dao.PaidForMeSettlementRow
 import app.moneytracker.data.db.dao.ShareRow
+import app.moneytracker.data.db.dao.ShareSettlementRow
+import app.moneytracker.data.db.entity.DebtSettlementEntity
 import app.moneytracker.data.db.entity.ExpenseShareEntity
 import app.moneytracker.data.db.entity.PaidForMeEntity
 import app.moneytracker.data.db.entity.PersonEntity
-import app.moneytracker.data.db.entity.SettlementColumns
 import app.moneytracker.data.db.entity.BalanceAdjustmentEntity
 import app.moneytracker.data.db.entity.CapturedPurchaseEntity
 import app.moneytracker.data.db.entity.CategoryEntity
@@ -29,6 +31,7 @@ import app.moneytracker.domain.model.DebtRef
 import app.moneytracker.domain.model.ExpenseShare
 import app.moneytracker.domain.model.PaidForMe
 import app.moneytracker.domain.model.Person
+import app.moneytracker.domain.model.SettledDebt
 import app.moneytracker.domain.model.Settlement
 import app.moneytracker.domain.model.CurrencyCode
 import app.moneytracker.domain.model.ExchangeRate
@@ -295,21 +298,40 @@ fun PersonEntity.toDomain() = Person(id, name, archived, sortOrder)
 
 fun Person.toEntity() = PersonEntity(id, name, archived, sortOrder)
 
-fun SettlementColumns.toDomain() = Settlement(accountId, Money(amountMinor, currency), settledAt, settledLocalDate)
+fun DebtSettlementEntity.toDomain(debtCurrency: CurrencyCode) = Settlement(
+    id = id,
+    accountId = accountId,
+    amount = Money(amountMinor, currency),
+    debtAmount = Money(debtAmountMinor, debtCurrency),
+    occurredAt = occurredAt,
+    localDate = localDate,
+    createdAt = createdAt,
+)
 
-fun Settlement.toColumns() = SettlementColumns(occurredAt, localDate, accountId, amount.minor, amount.currency)
+fun Settlement.toEntity(shareId: Long? = null, paidForMeId: Long? = null) = DebtSettlementEntity(
+    id = id,
+    shareId = shareId,
+    paidForMeId = paidForMeId,
+    accountId = accountId,
+    amountMinor = amount.minor,
+    currency = amount.currency,
+    debtAmountMinor = debtAmount.minor,
+    occurredAt = occurredAt,
+    localDate = localDate,
+    createdAt = createdAt,
+)
 
-fun ShareRow.toDomain() = ExpenseShare(
+fun ShareRow.toDomain(settlements: List<Settlement> = emptyList()) = ExpenseShare(
     id = share.id,
     expenseId = share.expenseId,
     personId = share.personId,
     amount = Money(share.amountMinor, expenseCurrency),
-    settlement = share.settlement?.toDomain(),
+    settlements = settlements,
     createdAt = share.createdAt,
     updatedAt = share.updatedAt,
 )
 
-fun ShareRow.toDebt() = Debt(
+fun ShareRow.toDebt(settlements: List<Settlement> = emptyList()) = Debt(
     ref = DebtRef(DebtDirection.OWED_TO_ME, share.id),
     personId = share.personId,
     amount = Money(share.amountMinor, expenseCurrency),
@@ -317,8 +339,18 @@ fun ShareRow.toDebt() = Debt(
     localDate = expenseLocalDate,
     comment = expenseComment,
     expenseAccountId = expenseAccountId,
-    settlement = share.settlement?.toDomain(),
+    settlements = settlements,
 )
+
+fun ShareSettlementRow.toSettledDebt(): SettledDebt {
+    val s = settlement.toDomain(shareRow.expenseCurrency)
+    return SettledDebt(shareRow.toDebt(listOf(s)), s)
+}
+
+fun PaidForMeSettlementRow.toSettledDebt(): SettledDebt {
+    val s = settlement.toDomain(paidForMe.currency)
+    return SettledDebt(Debt.of(paidForMe.toDomain(listOf(s))), s)
+}
 
 /** Валюта доли — валюта расхода, своей колонки у доли нет. */
 fun ExpenseShare.toEntity() = ExpenseShareEntity(
@@ -326,12 +358,11 @@ fun ExpenseShare.toEntity() = ExpenseShareEntity(
     expenseId = expenseId,
     personId = personId,
     amountMinor = amount.minor,
-    settlement = settlement?.toColumns(),
     createdAt = createdAt,
     updatedAt = updatedAt,
 )
 
-fun PaidForMeEntity.toDomain() = PaidForMe(
+fun PaidForMeEntity.toDomain(settlements: List<Settlement> = emptyList()) = PaidForMe(
     id = id,
     personId = personId,
     amount = Money(amountMinor, currency),
@@ -341,7 +372,7 @@ fun PaidForMeEntity.toDomain() = PaidForMe(
     comment = comment,
     rates = snapshot(rateRsdPerEur, rateRubPerEur, rateDate, rateUsdtPerEur),
     converted = converted(rsdMinor, eurMinor, rubMinor),
-    settlement = settlement?.toDomain(),
+    settlements = settlements,
     createdAt = createdAt,
     updatedAt = updatedAt,
 )
@@ -362,7 +393,6 @@ fun PaidForMe.toEntity() = PaidForMeEntity(
     rsdMinor = converted?.rsdMinor,
     eurMinor = converted?.eurMinor,
     rubMinor = converted?.rubMinor,
-    settlement = settlement?.toColumns(),
     createdAt = createdAt,
     updatedAt = updatedAt,
 )

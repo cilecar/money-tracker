@@ -1,7 +1,6 @@
 package app.moneytracker.data.db.entity
 
 import androidx.room.ColumnInfo
-import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -20,34 +19,18 @@ data class PersonEntity(
 )
 
 /**
- * Погашение — колонки в строке долга (частичных погашений нет). Валюта дублируется из счёта,
- * как у перевода: смена валюты счёта не исказит историю. Все колонки NULL — долг открыт
- * (Room тогда отдаёт null вместо объекта).
- */
-data class SettlementColumns(
-    @ColumnInfo(name = "settled_at") val settledAt: Instant,
-    @ColumnInfo(name = "settled_local_date") val settledLocalDate: LocalDate,
-    @ColumnInfo(name = "settle_account_id") val accountId: Long,
-    @ColumnInfo(name = "settle_amount_minor") val amountMinor: Long,
-    @ColumnInfo(name = "settle_currency") val currency: CurrencyCode,
-)
-
-/**
  * «Мне должны»: доля в расходе. Валюту, категорию, дату и курс берёт у расхода — поэтому без своих колонок.
- * Удаляется вместе с расходом.
+ * Удаляется вместе с расходом (если нет погашений: на них стоит RESTRICT).
  */
 @Entity(
     tableName = "expense_share",
     foreignKeys = [
         ForeignKey(ExpenseEntity::class, ["id"], ["expense_id"], onDelete = ForeignKey.CASCADE),
         ForeignKey(PersonEntity::class, ["id"], ["person_id"], onDelete = ForeignKey.RESTRICT),
-        ForeignKey(AccountEntity::class, ["id"], ["settle_account_id"], onDelete = ForeignKey.RESTRICT),
     ],
     indices = [
         Index("expense_id", "person_id", unique = true),
         Index("person_id"),
-        Index("settle_account_id"),
-        Index("settled_local_date"),
     ],
 )
 data class ExpenseShareEntity(
@@ -56,7 +39,6 @@ data class ExpenseShareEntity(
     @ColumnInfo(name = "person_id") val personId: Long,
     /** В валюте расхода. */
     @ColumnInfo(name = "amount_minor") val amountMinor: Long,
-    @Embedded val settlement: SettlementColumns?,
     @ColumnInfo(name = "created_at") val createdAt: Instant,
     @ColumnInfo(name = "updated_at") val updatedAt: Instant,
 )
@@ -67,15 +49,12 @@ data class ExpenseShareEntity(
     foreignKeys = [
         ForeignKey(PersonEntity::class, ["id"], ["person_id"], onDelete = ForeignKey.RESTRICT),
         ForeignKey(CategoryEntity::class, ["id"], ["category_id"], onDelete = ForeignKey.RESTRICT),
-        ForeignKey(AccountEntity::class, ["id"], ["settle_account_id"], onDelete = ForeignKey.RESTRICT),
     ],
     indices = [
         Index("person_id"),
         Index("local_date"),
         Index("category_id"),
         Index("rate_date"),
-        Index("settle_account_id"),
-        Index("settled_local_date"),
     ],
 )
 data class PaidForMeEntity(
@@ -94,7 +73,38 @@ data class PaidForMeEntity(
     @ColumnInfo(name = "rsd_minor") val rsdMinor: Long?,
     @ColumnInfo(name = "eur_minor") val eurMinor: Long?,
     @ColumnInfo(name = "rub_minor") val rubMinor: Long?,
-    @Embedded val settlement: SettlementColumns?,
     @ColumnInfo(name = "created_at") val createdAt: Instant,
     @ColumnInfo(name = "updated_at") val updatedAt: Instant,
+)
+
+/**
+ * Погашение долга (полное или частичное). Ровно одна из ссылок [shareId] / [paidForMeId] заполнена.
+ * [amountMinor] — сколько реально пришло на счёт или ушло с него (в валюте счёта [currency]),
+ * [debtAmountMinor] — какую часть долга закрыло это погашение (в валюте самого долга).
+ */
+@Entity(
+    tableName = "debt_settlement",
+    foreignKeys = [
+        ForeignKey(ExpenseShareEntity::class, ["id"], ["share_id"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(PaidForMeEntity::class, ["id"], ["paid_for_me_id"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(AccountEntity::class, ["id"], ["account_id"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [
+        Index("share_id"),
+        Index("paid_for_me_id"),
+        Index("account_id"),
+        Index("local_date"),
+    ],
+)
+data class DebtSettlementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "share_id") val shareId: Long? = null,
+    @ColumnInfo(name = "paid_for_me_id") val paidForMeId: Long? = null,
+    @ColumnInfo(name = "account_id") val accountId: Long,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    val currency: CurrencyCode,
+    @ColumnInfo(name = "debt_amount_minor") val debtAmountMinor: Long,
+    @ColumnInfo(name = "occurred_at") val occurredAt: Instant,
+    @ColumnInfo(name = "local_date") val localDate: LocalDate,
+    @ColumnInfo(name = "created_at") val createdAt: Instant,
 )

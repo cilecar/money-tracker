@@ -58,8 +58,8 @@ data class PaidForMeEditUiState(
     val persons: List<Person>,
 ) {
     val isNew: Boolean get() = form.original == null
-    /** Погашено — сумма, валюта и человек зафиксированы. */
-    val locked: Boolean get() = form.original?.settlement != null
+    /** Погашено (даже частично) — сумма, валюта и человек зафиксированы. */
+    val locked: Boolean get() = form.original?.hasSettlements == true
     val selectedCategory: Category? get() = categories.firstOrNull { it.id == form.categoryId }
     val canSave: Boolean get() = form.loaded && !form.saving && form.amount.toMoney(form.currency).minor > 0 &&
         form.categoryId != null && form.personId != null
@@ -127,7 +127,7 @@ class PaidForMeEditViewModel @Inject constructor(
         )
     }
 
-    private val PaidForMeForm.locked get() = original?.settlement != null
+    private val PaidForMeForm.locked get() = original?.hasSettlements == true
 
     fun onKey(key: KeypadKey) = form.update { if (it.locked) it else it.copy(amount = it.amount.press(key, it.currency.fractionDigits)) }
 

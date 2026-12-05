@@ -43,7 +43,9 @@ class DebtUseCasesTest {
     private val checkBudgets = app.moneytracker.domain.fake.checkBudgets(clock, expenses, categories, budgets, notifier, debts = debts)
     private val savePaidForMe = SavePaidForMeUseCase(debts, rates, checkBudgets, clock)
     private val settle = SettleDebtUseCase(debts, accounts, clock)
+    private val settleByAmount = SettleDebtsByAmountUseCase(debts, accounts, rates, clock)
     private val unsettle = UnsettleDebtUseCase(debts)
+    private val deleteSettlement = DeleteSettlementUseCase(debts)
     private val savePerson = SavePersonUseCase(persons)
 
     private fun rsd(minor: Long) = Money(minor, CurrencyCode.RSD)
@@ -77,7 +79,7 @@ class DebtUseCasesTest {
         val ref = DebtRef(DebtDirection.I_OWE, cinema())
         assertTrue(settle(ref, accountId = 1, amount = rsd(40000), occurredAt = now))
         assertFalse(settle(ref, accountId = 1, amount = rsd(40000), occurredAt = now))
-        val s = debts.getDebt(ref)!!.settlement!!
+        val s = debts.getDebt(ref)!!.settlements.single()
         assertEquals(1L, s.accountId)
         assertEquals(LocalDate.of(2026, 10, 14), s.localDate)
     }
@@ -88,7 +90,7 @@ class DebtUseCasesTest {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { settle(ref, accountId = 1, amount = Money(400, CurrencyCode.EUR), occurredAt = now) }
         }
-        assertNull(debts.getDebt(ref)!!.settlement)
+        assertTrue(debts.getDebt(ref)!!.settlements.isEmpty())
     }
 
     @Test
@@ -96,7 +98,7 @@ class DebtUseCasesTest {
         val ref = DebtRef(DebtDirection.I_OWE, cinema())
         settle(ref, 1, rsd(40000), now)
         unsettle(ref)
-        assertNull(debts.getDebt(ref)!!.settlement)
+        assertTrue(debts.getDebt(ref)!!.settlements.isEmpty())
     }
 
     @Test
@@ -169,7 +171,7 @@ class DebtUseCasesTest {
         // Комментарий, категорию и дату менять можно.
         savePaidForMe(input.copy(comment = "кино и попкорн", categoryId = 6))
         assertEquals("кино и попкорн", debts.getPaidForMe(id)!!.comment)
-        assertTrue(debts.getPaidForMe(id)!!.settlement != null)
+        assertTrue(debts.getPaidForMe(id)!!.hasSettlements)
     }
 
     @Test
@@ -178,5 +180,55 @@ class DebtUseCasesTest {
         debts.deletePaidForMe(id)
         val newId = savePaidForMe(PaidForMeInput(id = id, amount = rsd(45000), personId = 1, categoryId = 5, occurredAt = now))
         assertEquals(rsd(45000), debts.getPaidForMe(newId)!!.amount)
+    }
+
+    @Test
+    fun `settle by amount closes oldest debts first and partially settles the last`() = runTest {
+        val petya = savePerson(0, "Петя")
+        suspend fun addShare(day: Int, amountMinor: Long): DebtRef {
+            val at = Instant.parse("2026-10-%02dT18:00:00Z".format(day))
+            val eid = expenses.save(
+                app.moneytracker.domain.model.Expense.create(rsd(amountMinor * 2), 5, 1, at, zone, null, at),
+                listOf(app.moneytracker.domain.model.ExpenseShare(expenseId = 0, personId = petya, amount = rsd(amountMinor), createdAt = at, updatedAt = at)),
+            )
+            return DebtRef(DebtDirection.OWED_TO_ME, debts.getSharesForExpense(eid).single().id)
+        }
+        val d1 = addShare(10, 1200_00)
+        val d2 = addShare(12, 900_00)
+        val d3 = addShare(15, 700_00)
+
+        val plan1 = settleByAmount(petya, DebtDirection.OWED_TO_ME, accountId = 1, amount = rsd(2000_00), occurredAt = now)
+        assertEquals(rsd(2000_00), plan1.applied)
+        assertEquals(rsd(0), plan1.unallocated)
+        assertTrue(debts.getDebt(d1)!!.isSettled)
+        assertTrue(debts.getDebt(d2)!!.isPartiallySettled)
+        assertEquals(rsd(100_00), debts.getDebt(d2)!!.remainingAmount)
+        assertFalse(debts.getDebt(d3)!!.hasSettlements)
+
+        // Вторая часть долга закрывает остаток d2 и целиком d3.
+        val plan2 = settleByAmount(petya, DebtDirection.OWED_TO_ME, accountId = 1, amount = rsd(800_00), occurredAt = now)
+        assertEquals(rsd(800_00), plan2.applied)
+        assertTrue(debts.getDebt(d2)!!.isSettled)
+        assertEquals(2, debts.getDebt(d2)!!.settlements.size)
+        assertTrue(debts.getDebt(d3)!!.isSettled)
+
+        // Отменяем только второй платёж по d2 — первый остаётся, d2 снова открыт на 100 RSD.
+        val secondPaymentId = debts.getDebt(d2)!!.settlements.last().id
+        deleteSettlement(secondPaymentId)
+        assertTrue(debts.getDebt(d2)!!.isPartiallySettled)
+        assertEquals(rsd(100_00), debts.getDebt(d2)!!.remainingAmount)
+    }
+
+    @Test
+    fun `single debt settle with smaller same-currency amount settles partially`() = runTest {
+        val ref = DebtRef(DebtDirection.I_OWE, cinema())
+        assertTrue(settle(ref, accountId = 1, amount = rsd(150_00), occurredAt = now))
+        val afterFirst = debts.getDebt(ref)!!
+        assertTrue(afterFirst.isPartiallySettled)
+        assertEquals(rsd(250_00), afterFirst.remainingAmount)
+
+        assertTrue(settle(ref, accountId = 1, amount = rsd(250_00), occurredAt = now))
+        assertTrue(debts.getDebt(ref)!!.isSettled)
+        assertEquals(2, debts.getDebt(ref)!!.settlements.size)
     }
 }

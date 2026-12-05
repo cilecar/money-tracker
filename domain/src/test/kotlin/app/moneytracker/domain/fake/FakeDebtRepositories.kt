@@ -6,6 +6,7 @@ import app.moneytracker.domain.model.DebtRef
 import app.moneytracker.domain.model.ExpenseShare
 import app.moneytracker.domain.model.PaidForMe
 import app.moneytracker.domain.model.Person
+import app.moneytracker.domain.model.SettledDebt
 import app.moneytracker.domain.model.Settlement
 import app.moneytracker.domain.repository.DebtRepository
 import app.moneytracker.domain.repository.PersonRepository
@@ -39,6 +40,7 @@ class FakePersonRepository(initial: List<Person> = emptyList()) : PersonReposito
 class FakeDebtRepository(private val expenses: FakeExpenseRepository) : DebtRepository {
     val paidForMe = MutableStateFlow<Map<Long, PaidForMe>>(emptyMap())
     private var nextId = 1L
+    private var nextSettlementId = 1L
 
     override suspend fun getSharesForExpense(expenseId: Long) = expenses.shares.value.values.filter { it.expenseId == expenseId }
     override fun observeSharesBetween(from: LocalDate?, to: LocalDate?): Flow<List<ExpenseShare>> =
@@ -54,7 +56,7 @@ class FakeDebtRepository(private val expenses: FakeExpenseRepository) : DebtRepo
     }
     override suspend fun updatePaidForMe(paidForMe: PaidForMe) {
         val stored = this.paidForMe.value[paidForMe.id] ?: return
-        this.paidForMe.value += paidForMe.id to paidForMe.copy(settlement = stored.settlement)
+        this.paidForMe.value += paidForMe.id to paidForMe.copy(settlements = stored.settlements)
     }
     override suspend fun deletePaidForMe(id: Long) { paidForMe.value -= id }
     override suspend fun getPaidForMeWithoutRates() = paidForMe.value.values.filter { it.rates == null }
@@ -70,23 +72,61 @@ class FakeDebtRepository(private val expenses: FakeExpenseRepository) : DebtRepo
     private val all = combine(expenses.items, expenses.shares, paidForMe, ::debts)
 
     override fun observeDebts(personId: Long?) = all.map { list -> list.filter { personId == null || it.personId == personId } }
-    override fun observeSettledBetween(from: LocalDate?, to: LocalDate?) =
-        all.map { list -> list.filter { it.settlement?.localDate?.within(from, to) == true } }
+
+    override suspend fun getOpenDebts(personId: Long, direction: DebtDirection): List<Debt> =
+        debts(expenses.items.value, expenses.shares.value, paidForMe.value)
+            .filter { it.personId == personId && it.ref.direction == direction && !it.isSettled }
+
+    override fun observeSettledBetween(from: LocalDate?, to: LocalDate?): Flow<List<SettledDebt>> =
+        all.map { list ->
+            list.flatMap { d -> d.settlements.filter { it.localDate.within(from, to) }.map { SettledDebt(d, it) } }
+        }
+
     override suspend fun getDebt(ref: DebtRef) = debts(expenses.items.value, expenses.shares.value, paidForMe.value).firstOrNull { it.ref == ref }
 
-    override suspend fun settle(ref: DebtRef, settlement: Settlement): Boolean = setSettlement(ref, settlement, requireOpen = true)
-    override suspend fun unsettle(ref: DebtRef) { setSettlement(ref, null, requireOpen = false) }
+    override suspend fun settle(ref: DebtRef, settlement: Settlement): Boolean = settleAll(listOf(ref to settlement))
 
-    private fun setSettlement(ref: DebtRef, settlement: Settlement?, requireOpen: Boolean): Boolean = when (ref.direction) {
-        DebtDirection.OWED_TO_ME -> {
-            val share = expenses.shares.value[ref.id]
-            if (share == null || (requireOpen && share.isSettled)) false
-            else { expenses.shares.value += ref.id to share.copy(settlement = settlement); true }
+    override suspend fun settleAll(items: List<Pair<DebtRef, Settlement>>): Boolean {
+        if (items.isEmpty()) return true
+        val neededByRef = items.groupBy({ it.first }, { it.second.debtAmount.minor }).mapValues { (_, list) -> list.sum() }
+        for ((ref, needed) in neededByRef) {
+            val remaining = remainingMinor(ref) ?: return false
+            if (remaining < needed) return false
         }
-        DebtDirection.I_OWE -> {
-            val p = paidForMe.value[ref.id]
-            if (p == null || (requireOpen && p.settlement != null)) false
-            else { paidForMe.value += ref.id to p.copy(settlement = settlement); true }
+        for ((ref, raw) in items) {
+            val s = raw.copy(id = if (raw.id == 0L) nextSettlementId++ else raw.id)
+            when (ref.direction) {
+                DebtDirection.OWED_TO_ME -> {
+                    val share = expenses.shares.value.getValue(ref.id)
+                    expenses.shares.value += ref.id to share.copy(settlements = share.settlements + s)
+                }
+                DebtDirection.I_OWE -> {
+                    val p = paidForMe.value.getValue(ref.id)
+                    paidForMe.value += ref.id to p.copy(settlements = p.settlements + s)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun remainingMinor(ref: DebtRef): Long? = when (ref.direction) {
+        DebtDirection.OWED_TO_ME -> expenses.shares.value[ref.id]?.remainingAmount?.minor
+        DebtDirection.I_OWE -> paidForMe.value[ref.id]?.remainingAmount?.minor
+    }
+
+    override suspend fun unsettle(ref: DebtRef) {
+        when (ref.direction) {
+            DebtDirection.OWED_TO_ME -> expenses.shares.value[ref.id]?.let { expenses.shares.value += ref.id to it.copy(settlements = emptyList()) }
+            DebtDirection.I_OWE -> paidForMe.value[ref.id]?.let { paidForMe.value += ref.id to it.copy(settlements = emptyList()) }
+        }
+    }
+
+    override suspend fun deleteSettlement(settlementId: Long) {
+        expenses.shares.value = expenses.shares.value.mapValues { (_, s) ->
+            if (s.settlements.any { it.id == settlementId }) s.copy(settlements = s.settlements.filterNot { it.id == settlementId }) else s
+        }
+        paidForMe.value = paidForMe.value.mapValues { (_, p) ->
+            if (p.settlements.any { it.id == settlementId }) p.copy(settlements = p.settlements.filterNot { it.id == settlementId }) else p
         }
     }
 }

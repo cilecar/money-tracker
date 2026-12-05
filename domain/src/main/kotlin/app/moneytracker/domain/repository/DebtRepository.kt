@@ -1,10 +1,12 @@
 package app.moneytracker.domain.repository
 
 import app.moneytracker.domain.model.Debt
+import app.moneytracker.domain.model.DebtDirection
 import app.moneytracker.domain.model.DebtRef
 import app.moneytracker.domain.model.ExpenseShare
 import app.moneytracker.domain.model.PaidForMe
 import app.moneytracker.domain.model.Person
+import app.moneytracker.domain.model.SettledDebt
 import app.moneytracker.domain.model.Settlement
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
@@ -52,13 +54,29 @@ interface DebtRepository {
     /** Долги обоих направлений, открытые и погашенные; [personId] null — всех людей. */
     fun observeDebts(personId: Long? = null): Flow<List<Debt>>
 
-    /** Погашенные долги с датой погашения в [from, to] — для строк погашений в ленте. */
-    fun observeSettledBetween(from: LocalDate?, to: LocalDate?): Flow<List<Debt>>
+    /** Открытые долги человека в выбранном направлении. */
+    suspend fun getOpenDebts(personId: Long, direction: DebtDirection): List<Debt>
+
+    /** Погашения с датой погашения в [from, to] — для строк погашений в ленте. */
+    fun observeSettledBetween(from: LocalDate?, to: LocalDate?): Flow<List<SettledDebt>>
 
     suspend fun getDebt(ref: DebtRef): Debt?
 
-    /** @return false, если долг уже погашен или удалён — тогда ничего не записано. */
+    /**
+     * Добавляет погашение (полное или частичное).
+     * @return false, если долг уже погашен, удалён или остатка не хватает на [Settlement.debtAmount].
+     */
     suspend fun settle(ref: DebtRef, settlement: Settlement): Boolean
 
+    /**
+     * Добавляет несколько погашений в одной транзакции (распределение суммы по долгам).
+     * @return false, если хотя бы один долг уже закрыт, удалён или изменился — тогда ничего не записано.
+     */
+    suspend fun settleAll(items: List<Pair<DebtRef, Settlement>>): Boolean
+
+    /** Удаляет все погашения долга. */
     suspend fun unsettle(ref: DebtRef)
+
+    /** Удаляет одно конкретное погашение по его id. */
+    suspend fun deleteSettlement(settlementId: Long)
 }

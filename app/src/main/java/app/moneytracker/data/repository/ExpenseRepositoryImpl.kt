@@ -100,9 +100,11 @@ class ExpenseRepositoryImpl @Inject constructor(
 
     override suspend fun deleteForUndo(id: Long): DeletedExpense? = db.withTransaction {
         val expense = dao.get(id)?.toDomain() ?: return@withTransaction null
-        val shares = db.debtDao().sharesForExpense(id).map { it.toDomain() }
-        // Погашенная доля держит расход: удаление унесло бы её деньги из баланса счёта.
-        if (shares.any { it.isSettled }) return@withTransaction null
+        val rows = db.debtDao().sharesForExpense(id)
+        val settlements = if (rows.isEmpty()) emptyMap() else db.debtDao().settlementsForShares(rows.map { it.share.id }).groupBy { it.shareId }
+        val shares = rows.map { r -> r.toDomain(settlements[r.share.id].orEmpty().map { it.toDomain(r.expenseCurrency) }) }
+        // Погашенная (даже частично) доля держит расход: удаление унесло бы её деньги из баланса счёта.
+        if (shares.any { it.hasSettlements }) return@withTransaction null
         val receiptId = db.receiptDao().getByExpense(id)?.id
         val deleted = DeletedExpense(expense, dao.refundIdsFor(id), dao.transferIdsWithFee(id), dao.captureIdsFor(id), shares, receiptId)
         dao.delete(id)

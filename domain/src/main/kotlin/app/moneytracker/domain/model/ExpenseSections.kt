@@ -86,9 +86,10 @@ data class PaidForMeItem(
 }
 
 /** Погашение долга — строкой в день погашения: оно двигает баланс счёта, и при сверке его должно быть видно. */
-data class SettlementItem(val debt: Debt, val person: Person?, val account: Account?) : OperationItem {
-    val settlement: Settlement = requireNotNull(debt.settlement) { "Debt ${debt.ref} is not settled" }
-    override val key get() = "st-${debt.ref.direction}-${debt.ref.id}"
+data class SettlementItem(val settled: SettledDebt, val person: Person?, val account: Account?) : OperationItem {
+    val debt: Debt get() = settled.debt
+    val settlement: Settlement get() = settled.settlement
+    override val key get() = if (settlement.id != 0L) "st-${settlement.id}" else "st-${debt.ref.direction}-${debt.ref.id}-${settlement.occurredAt.toEpochMilli()}"
     override val occurredAt: Instant get() = settlement.occurredAt
     override val localDate: LocalDate get() = settlement.localDate
 }
@@ -109,8 +110,8 @@ data class Operations(
     /** Доли расходов из [expenses] — для «моей доли» и итогов дня. */
     val shares: List<ExpenseShare> = emptyList(),
     val paidForMe: List<PaidForMe> = emptyList(),
-    /** Погашенные долги с датой погашения в периоде. */
-    val settlements: List<Debt> = emptyList(),
+    /** Погашения с датой погашения в периоде. */
+    val settlements: List<SettledDebt> = emptyList(),
 ) {
     val size: Int get() = expenses.size + incomes.size + refunds.size + transfers.size + paidForMe.size + settlements.size
 }
@@ -149,7 +150,7 @@ object ExpenseSections {
                 val category = categories[p.categoryId]
                 PaidForMeItem(p, persons[p.personId], category, category?.parentId?.let(categories::get))
             } +
-            operations.settlements.mapNotNull { d -> d.settlement?.let { s -> SettlementItem(d, persons[d.personId], accounts[s.accountId]) } }
+            operations.settlements.map { st -> SettlementItem(st, persons[st.debt.personId], accounts[st.settlement.accountId]) }
         return items
             .groupBy { it.localDate }
             .toSortedMap(reverseOrder())

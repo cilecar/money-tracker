@@ -59,7 +59,7 @@ class DebtRepositoryTest {
             .allowMainThreadQueries()
             .build()
         expenses = ExpenseRepositoryImpl(db, db.expenseDao())
-        debts = DebtRepositoryImpl(db, db.debtDao(), clock)
+        debts = DebtRepositoryImpl(db, db.debtDao())
         persons = PersonRepositoryImpl(db.personDao())
         categories = CategoryRepositoryImpl(db.categoryDao())
         petya = persons.upsert(Person(name = "Петя"))
@@ -99,7 +99,7 @@ class DebtRepositoryTest {
         expenses.save(edited, listOf(share(vasya, 50000)))
         val after = debts.getSharesForExpense(id).associateBy { it.personId }
         assertEquals(petyaShare.id, after.getValue(petya).id)
-        assertEquals(settlement(), after.getValue(petya).settlement)
+        assertEquals(listOf(settlement()), after.getValue(petya).settlements.map { it.copy(id = 0) })
         assertEquals(rsd(50000), after.getValue(vasya).amount)
         assertEquals("Ужин в пятницу", expenses.get(id)!!.comment)
 
@@ -150,11 +150,38 @@ class DebtRepositoryTest {
         val ref = DebtRef(DebtDirection.OWED_TO_ME, debts.getSharesForExpense(id).single().id)
         assertTrue(debts.settle(ref, settlement()))
         assertFalse(debts.settle(ref, settlement(90000)))
-        assertEquals(rsd(100000), debts.getDebt(ref)!!.settlement!!.amount)
+        assertEquals(rsd(100000), debts.getDebt(ref)!!.settlements.single().amount)
 
         debts.unsettle(ref)
-        assertNull(debts.getDebt(ref)!!.settlement)
+        assertTrue(debts.getDebt(ref)!!.settlements.isEmpty())
         assertFalse(debts.settle(DebtRef(DebtDirection.OWED_TO_ME, 999), settlement()))
+    }
+
+    @Test
+    fun partialSettlementsAndAtomicBatch() = runTest {
+        val e1 = expenses.save(dinner("2026-10-10T18:00:00Z"), listOf(share(petya, 100000)))
+        val e2 = expenses.save(dinner("2026-10-12T18:00:00Z"), listOf(share(petya, 80000)))
+        val ref1 = DebtRef(DebtDirection.OWED_TO_ME, debts.getSharesForExpense(e1).single().id)
+        val ref2 = DebtRef(DebtDirection.OWED_TO_ME, debts.getSharesForExpense(e2).single().id)
+
+        // Атомарная пачка: закрывает ref1 целиком и ref2 частично.
+        assertTrue(debts.settleAll(listOf(ref1 to settlement(100000), ref2 to settlement(30000))))
+        assertTrue(debts.getDebt(ref1)!!.isSettled)
+        assertEquals(rsd(50000), debts.getDebt(ref2)!!.remainingAmount)
+        // Частично погашенная доля тоже держит расход от удаления.
+        assertNull(expenses.deleteForUndo(e2))
+
+        // Пачка с переплатой по ref2 целиком откатывается (ничего не пишется).
+        assertFalse(debts.settleAll(listOf(ref2 to settlement(60000))))
+        assertEquals(1, debts.getDebt(ref2)!!.settlements.size)
+
+        // Закрываем остаток ref2 и удаляем только одно погашение.
+        assertTrue(debts.settle(ref2, settlement(50000)))
+        assertTrue(debts.getDebt(ref2)!!.isSettled)
+        val firstId = debts.getDebt(ref2)!!.settlements.first().id
+        debts.deleteSettlement(firstId)
+        assertEquals(rsd(30000), debts.getDebt(ref2)!!.remainingAmount)
+        assertEquals(listOf(ref2), debts.getOpenDebts(petya, DebtDirection.OWED_TO_ME).map { it.ref })
     }
 
     @Test
@@ -165,11 +192,12 @@ class DebtRepositoryTest {
 
         val ref = DebtRef(DebtDirection.I_OWE, id)
         debts.settle(ref, settlement(40000))
-        debts.updatePaidForMe(debts.getPaidForMe(id)!!.copy(comment = "Кино и попкорн", settlement = null))
+        debts.updatePaidForMe(debts.getPaidForMe(id)!!.copy(comment = "Кино и попкорн", settlements = emptyList()))
         assertEquals("Кино и попкорн", debts.getPaidForMe(id)!!.comment)
-        assertEquals(settlement(40000), debts.getPaidForMe(id)!!.settlement)
+        assertEquals(listOf(settlement(40000)), debts.getPaidForMe(id)!!.settlements.map { it.copy(id = 0) })
 
         assertEquals(listOf(id), debts.observePaidForMeBetween(LocalDate.of(2026, 10, 11), null).first().map { it.id })
+        debts.unsettle(ref)
         debts.deletePaidForMe(id)
         assertNull(debts.getPaidForMe(id))
     }
@@ -211,7 +239,7 @@ class DebtRepositoryTest {
         debts.settle(pRef, settlement(40000))
 
         val today = LocalDate.of(2026, 10, 14)
-        assertEquals(setOf(ref, pRef), debts.observeSettledBetween(today, today).first().map { it.ref }.toSet())
+        assertEquals(setOf(ref, pRef), debts.observeSettledBetween(today, today).first().map { it.debt.ref }.toSet())
         assertEquals(emptyList<Any>(), debts.observeSettledBetween(LocalDate.of(2026, 10, 10), LocalDate.of(2026, 10, 13)).first())
     }
 

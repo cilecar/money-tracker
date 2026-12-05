@@ -114,7 +114,7 @@ class DataTransferTest {
         val runRecurring = RunRecurringUseCase(
             recurring,
             rateRepo,
-            CheckBudgetsUseCase(ObserveBudgetsUseCase(budgets, expenses, categories, RefundRepositoryImpl(db, db.refundDao()), DebtRepositoryImpl(db, db.debtDao(), clock)), budgets, NoNotifier, clock),
+            CheckBudgetsUseCase(ObserveBudgetsUseCase(budgets, expenses, categories, RefundRepositoryImpl(db, db.refundDao()), DebtRepositoryImpl(db, db.debtDao())), budgets, NoNotifier, clock),
             clock,
         )
         val transfer = DataTransferImpl(
@@ -675,10 +675,10 @@ class DataTransferTest {
         assertEquals(2L, target.db.captureDao().ruleFor("nicefoods"))
     }
 
-    /** Петя должен за ужин (погашено), Вася — за ужин (открыто); Пете — за кино (открыто). */
+    /** Петя должен за ужин (погашено частично в два платежа), Вася — за ужин (открыто); Пете — за кино (открыто). */
     private suspend fun Env.addDebts(): Triple<Long, Long, Long> {
         val persons = PersonRepositoryImpl(db.personDao())
-        val debts = DebtRepositoryImpl(db, db.debtDao(), clock)
+        val debts = DebtRepositoryImpl(db, db.debtDao())
         val petya = persons.upsert(Person(name = "Петя"))
         val vasya = persons.upsert(Person(name = "Вася", sortOrder = 1, archived = true))
         val food = db.categoryDao().getAll(true).first().id
@@ -690,7 +690,14 @@ class DataTransferTest {
         )
         val petyaShare = debts.getSharesForExpense(expenseId).single { it.personId == petya }
         val account = db.accountDao().get(1)!!
-        debts.settle(DebtRef(DebtDirection.OWED_TO_ME, petyaShare.id), Settlement.create(1, Money(1000, account.currency), now, zone))
+        debts.settle(
+            DebtRef(DebtDirection.OWED_TO_ME, petyaShare.id),
+            Settlement.create(1, Money(600, account.currency), now, zone, debtAmount = Money(60000, CurrencyCode.RSD)),
+        )
+        debts.settle(
+            DebtRef(DebtDirection.OWED_TO_ME, petyaShare.id),
+            Settlement.create(1, Money(400, account.currency), now.plusSeconds(60), zone, debtAmount = Money(40000, CurrencyCode.RSD)),
+        )
         val paid = debts.insertPaidForMe(PaidForMe.create(Money(40000, CurrencyCode.RSD), petya, food, now, zone, rates, now, "Кино"))
         return Triple(expenseId, petya, paid)
     }
@@ -699,18 +706,51 @@ class DataTransferTest {
     fun backupRoundTripKeepsDebtsAndSettlements() = runTest {
         val source = filledEnv()
         source.addDebts()
-        val srcDebts = DebtRepositoryImpl(source.db, source.db.debtDao(), clock)
+        val srcDebts = DebtRepositoryImpl(source.db, source.db.debtDao())
         val srcPersons = PersonRepositoryImpl(source.db.personDao())
 
         val target = Env()
         target.transfer.importJson(ByteArrayInputStream(source.exportJson()))
-        val dstDebts = DebtRepositoryImpl(target.db, target.db.debtDao(), clock)
+        val dstDebts = DebtRepositoryImpl(target.db, target.db.debtDao())
         val dstPersons = PersonRepositoryImpl(target.db.personDao())
 
         assertEquals(srcPersons.observeAll(true).first(), dstPersons.observeAll(true).first())
         assertEquals(srcDebts.observeDebts().first().sortedBy { it.ref.id }, dstDebts.observeDebts().first().sortedBy { it.ref.id })
         assertEquals(source.db.debtDao().getAllPaidForMe(), target.db.debtDao().getAllPaidForMe())
         assertEquals(source.db.debtDao().getAllShares(), target.db.debtDao().getAllShares())
+        assertEquals(source.db.debtDao().getAllSettlements(), target.db.debtDao().getAllSettlements())
+    }
+
+    /** Старый бэкап v4 с одиночным полем settlement переносится в debt_settlement как полное погашение. */
+    @Test
+    fun legacyV4SingleSettlementImportsAsFullSettlement() = runTest {
+        val source = filledEnv()
+        source.addDebts()
+        val legacyJson = source.exportJsonWith { d ->
+            d.copy(
+                version = 4,
+                expenseShares = d.expenseShares.map { s ->
+                    if (s.settlements.isEmpty()) s
+                    else s.copy(
+                        settlement = SettlementDto(
+                            accountId = s.settlements.first().accountId,
+                            amountMinor = 1000,
+                            currency = s.settlements.first().currency,
+                            occurredAt = s.settlements.first().occurredAt,
+                            localDate = s.settlements.first().localDate,
+                        ),
+                        settlements = emptyList(),
+                    )
+                },
+            )
+        }
+        val target = Env()
+        target.transfer.importJson(ByteArrayInputStream(legacyJson))
+        val dstDebts = DebtRepositoryImpl(target.db, target.db.debtDao())
+        val settled = dstDebts.observeDebts().first().single { it.isSettled }
+        assertEquals(1, settled.settlements.size)
+        assertEquals(settled.amount, settled.settlements.single().debtAmount)
+        assertEquals(1000L, settled.settlements.single().amount.minor)
     }
 
     @Test
@@ -748,12 +788,22 @@ class DataTransferTest {
             source.exportJsonWith { d -> d.copy(expenseShares = d.expenseShares.map { it.copy(amountMinor = 400000) }) }, reason, "shares exceed expense",
         )
         source.assertImportRejected(
-            source.exportJsonWith { d -> d.copy(expenseShares = d.expenseShares.map { s -> s.copy(settlement = s.settlement?.copy(accountId = 999)) }) },
+            source.exportJsonWith { d ->
+                d.copy(expenseShares = d.expenseShares.map { s -> s.copy(settlements = s.settlements.map { it.copy(accountId = 999) }) })
+            },
             reason, "settlement to missing account",
         )
         source.assertImportRejected(
-            source.exportJsonWith { d -> d.copy(expenseShares = d.expenseShares.map { s -> s.copy(settlement = s.settlement?.copy(currency = "USDT")) }) },
+            source.exportJsonWith { d ->
+                d.copy(expenseShares = d.expenseShares.map { s -> s.copy(settlements = s.settlements.map { it.copy(currency = "USDT") }) })
+            },
             reason, "settlement not in account currency",
+        )
+        source.assertImportRejected(
+            source.exportJsonWith { d ->
+                d.copy(expenseShares = d.expenseShares.map { s -> s.copy(settlements = s.settlements.map { it.copy(debtAmountMinor = 999999) }) })
+            },
+            reason, "settlements exceed debt amount",
         )
     }
 

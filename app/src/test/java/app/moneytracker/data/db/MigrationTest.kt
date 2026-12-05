@@ -252,6 +252,65 @@ class MigrationTest {
         context.deleteDatabase(name)
     }
 
+    /** 7→8: погашения переезжают из expense_share и paid_for_me в таблицу debt_settlement, балансы сохраняются. */
+    @Test
+    fun migration7To8MovesSettlementsToDebtSettlementTable() = runTest {
+        val name = "migration-7-8-data.db"
+        helper.createDatabase(name, 7).use { db ->
+            db.execSQL("INSERT INTO category (id, name, default_key, icon_key, color, parent_id, sort_order, archived) VALUES (1, 'Еда', 'food', 'restaurant', 1, NULL, 0, 0)")
+            db.execSQL("INSERT INTO account (id, name, type, currency, opening_balance_minor, opening_date, default_key, sort_order, archived, card_suffix) VALUES (1, 'Карта', 'CARD', 'RSD', 0, 20300, NULL, 0, 0, NULL)")
+            db.execSQL("INSERT INTO person (id, name, archived, sort_order) VALUES (1, 'Петя', 0, 0)")
+            db.execSQL("INSERT INTO expense (id, amount_minor, currency, category_id, account_id, occurred_at, local_date, created_at, updated_at) VALUES (1, 300000, 'RSD', 1, 1, 0, 20301, 0, 0)")
+            // Погашенная и открытая доли.
+            db.execSQL(
+                "INSERT INTO expense_share (id, expense_id, person_id, amount_minor, created_at, updated_at, settled_at, settled_local_date, settle_account_id, settle_amount_minor, settle_currency) " +
+                    "VALUES (1, 1, 1, 100000, 0, 100, 100, 20305, 1, 100000, 'RSD')",
+            )
+            db.execSQL("INSERT INTO person (id, name, archived, sort_order) VALUES (2, 'Вася', 0, 1)")
+            db.execSQL(
+                "INSERT INTO expense_share (id, expense_id, person_id, amount_minor, created_at, updated_at) " +
+                    "VALUES (2, 1, 2, 50000, 0, 0)",
+            )
+            // Погашенная запись «за меня заплатили».
+            db.execSQL(
+                "INSERT INTO paid_for_me (id, person_id, amount_minor, currency, category_id, occurred_at, local_date, created_at, updated_at, settled_at, settled_local_date, settle_account_id, settle_amount_minor, settle_currency) " +
+                    "VALUES (1, 1, 40000, 'RSD', 1, 0, 20302, 0, 200, 200, 20306, 1, 40000, 'RSD')",
+            )
+        }
+
+        helper.runMigrationsAndValidate(name, 8, true, Migration7To8).use { db ->
+            db.query("SELECT share_id, paid_for_me_id, amount_minor, debt_amount_minor FROM debt_settlement ORDER BY id").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(1L, c.getLong(0))
+                assertTrue(c.isNull(1))
+                assertEquals(100000L, c.getLong(2))
+                assertEquals(100000L, c.getLong(3))
+
+                assertTrue(c.moveToNext())
+                assertTrue(c.isNull(0))
+                assertEquals(1L, c.getLong(1))
+                assertEquals(40000L, c.getLong(2))
+                assertEquals(40000L, c.getLong(3))
+
+                assertFalse(c.moveToNext())
+            }
+            db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+        }
+
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            // Баланс карты: -3000 (расход) + 1000 (вернул Петя) - 400 (отдал Пете) = -2400 RSD.
+            val b = room.accountDao().observeBalances().first().single { it.accountId == 1L }
+            assertEquals(-240000L, b.balanceMinor)
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test
     fun migrationPathCoversEveryOlderVersion() {
         for (from in 1..AppDatabase.VERSION) assertTrue("no path $from → ${AppDatabase.VERSION}", AppDatabase.hasMigrationPath(from, AppDatabase.VERSION))

@@ -330,7 +330,7 @@ class ExpenseEditViewModel @Inject constructor(
                 accountRepository.get(e.accountId)?.let { Money(minor, it.currency).toDraftText() }
             }.orEmpty(),
             original = e,
-            shares = debts.getSharesForExpense(e.id).map { ShareDraft(it.personId, it.amount.toDraftText(), it.isSettled) },
+            shares = debts.getSharesForExpense(e.id).map { ShareDraft(it.personId, it.amount.toDraftText(), it.hasSettlements) },
             isTransferFee = expenses.isTransferFee(e.id),
         )
     }

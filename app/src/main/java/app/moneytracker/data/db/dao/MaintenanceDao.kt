@@ -16,6 +16,7 @@ abstract class MaintenanceDao {
     @Query("SELECT * FROM balance_adjustment") abstract suspend fun allAdjustments(): List<BalanceAdjustmentEntity>
 
     // Порядок важен из-за внешних ключей: сначала ссылающиеся таблицы, потом справочники.
+    @Query("DELETE FROM debt_settlement") abstract suspend fun deleteDebtSettlements()
     @Query("DELETE FROM expense_share") abstract suspend fun deleteExpenseShares()
     @Query("DELETE FROM paid_for_me") abstract suspend fun deletePaidForMe()
     @Query("DELETE FROM person") abstract suspend fun deletePersons()
@@ -51,6 +52,7 @@ abstract class MaintenanceDao {
         deleteProducts()
         deleteStores()
         deleteChains()
+        deleteDebtSettlements()
         deleteExpenseShares()
         deletePaidForMe()
         deletePersons()

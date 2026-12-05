@@ -86,7 +86,7 @@ class ExpenseSectionsTest {
 
     private fun share(expense: Expense, minor: Long, settled: Boolean = false) = ExpenseShare(
         id = 1, expenseId = expense.id, personId = 1, amount = Money(minor, expense.amount.currency),
-        settlement = if (settled) Settlement.create(1, Money(minor, CurrencyCode.RSD), Instant.parse("2026-10-16T09:00:00Z"), ZoneOffset.UTC) else null,
+        settlements = if (settled) listOf(Settlement.create(1, Money(minor, CurrencyCode.RSD), Instant.parse("2026-10-16T09:00:00Z"), ZoneOffset.UTC).copy(id = 10)) else emptyList(),
         createdAt = expense.createdAt, updatedAt = expense.updatedAt,
     )
 
@@ -95,8 +95,12 @@ class ExpenseSectionsTest {
         val dinner = expense(14, 18, Money(300000, CurrencyCode.RSD)).copy(id = 7)
         val s = share(dinner, 200000, settled = true)
         val paid = PaidForMe.create(Money(40000, CurrencyCode.RSD), 1, 1, Instant.parse("2026-10-14T20:00:00Z"), ZoneOffset.UTC, rates, dinner.createdAt).copy(id = 3)
+        val settledDebt = Debt.of(s, dinner)
         val result = ExpenseSections.byDay(
-            Operations(expenses = listOf(dinner), shares = listOf(s), paidForMe = listOf(paid), settlements = listOf(Debt.of(s, dinner))),
+            Operations(
+                expenses = listOf(dinner), shares = listOf(s), paidForMe = listOf(paid),
+                settlements = listOf(SettledDebt(settledDebt, s.settlements.single())),
+            ),
             mapOf(1L to food), mapOf(1L to cash), emptyMap(), CurrencyCode.RSD, persons = mapOf(1L to petya),
         )
         val day = result.single { it.date == LocalDate.of(2026, 10, 14) }

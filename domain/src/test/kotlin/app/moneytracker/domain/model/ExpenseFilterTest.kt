@@ -42,10 +42,14 @@ class ExpenseFilterTest {
 
     private val at = Instant.parse("2026-10-14T12:00:00Z")
     private val paid = PaidForMe.create(Money(40000, CurrencyCode.RSD), 1, 2, at, ZoneOffset.UTC, null, at, comment = "кино")
-    private val settled = Debt(
-        ref = DebtRef(DebtDirection.OWED_TO_ME, 1), personId = 1, amount = Money(100000, CurrencyCode.RSD), categoryId = 2,
-        localDate = LocalDate.of(2026, 10, 10), comment = "ужин", expenseAccountId = 1,
-        settlement = Settlement.create(5, Money(100000, CurrencyCode.RSD), at, ZoneOffset.UTC),
+    private val settlement = Settlement.create(5, Money(100000, CurrencyCode.RSD), at, ZoneOffset.UTC).copy(id = 1)
+    private val settled = SettledDebt(
+        Debt(
+            ref = DebtRef(DebtDirection.OWED_TO_ME, 1), personId = 1, amount = Money(100000, CurrencyCode.RSD), categoryId = 2,
+            localDate = LocalDate.of(2026, 10, 10), comment = "ужин", expenseAccountId = 1,
+            settlements = listOf(settlement),
+        ),
+        settlement,
     )
 
     @Test

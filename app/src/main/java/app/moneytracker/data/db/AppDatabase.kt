@@ -31,6 +31,7 @@ import app.moneytracker.data.db.entity.BudgetAlertEntity
 import app.moneytracker.data.db.entity.BudgetEntity
 import app.moneytracker.data.db.entity.CategoryEntity
 import app.moneytracker.data.db.entity.ExchangeRateEntity
+import app.moneytracker.data.db.entity.DebtSettlementEntity
 import app.moneytracker.data.db.entity.ExpenseEntity
 import app.moneytracker.data.db.entity.ExpenseShareEntity
 import app.moneytracker.data.db.entity.PaidForMeEntity
@@ -67,6 +68,7 @@ import app.moneytracker.data.db.entity.TagEntity
         PersonEntity::class,
         ExpenseShareEntity::class,
         PaidForMeEntity::class,
+        DebtSettlementEntity::class,
         ChainEntity::class,
         StoreEntity::class,
         ReceiptEntity::class,
@@ -98,13 +100,15 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "money_tracker.db"
-        const val VERSION = 7
+        const val VERSION = 8
 
         /**
          * Миграции схемы, регистрируются в DataModule. Новая версия базы = миграция сюда
          * (MigrationTest прогонит её по экспортированным схемам из app/schemas).
          */
-        val MIGRATIONS: Array<Migration> = arrayOf(Migration1To2, Migration2To3, Migration3To4, Migration4To5, Migration5To6, Migration6To7)
+        val MIGRATIONS: Array<Migration> = arrayOf(
+            Migration1To2, Migration2To3, Migration3To4, Migration4To5, Migration5To6, Migration6To7, Migration7To8,
+        )
 
         /** Есть ли цепочка миграций from → to. Нужна, чтобы не принять резервную копию, которую Room не откроет. */
         fun hasMigrationPath(from: Int, to: Int): Boolean {

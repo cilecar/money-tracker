@@ -21,7 +21,7 @@ class SettleDefaultsTest {
     private val rates = RateSnapshot(BigDecimal("117"), BigDecimal("95"), LocalDate.of(2026, 10, 1))
 
     private fun debt(direction: DebtDirection, expenseAccount: Long?) = Debt(
-        DebtRef(direction, 1), 1, Money(117000, CurrencyCode.RSD), 1, LocalDate.of(2026, 10, 12), null, expenseAccount, null,
+        DebtRef(direction, 1), 1, Money(117000, CurrencyCode.RSD), 1, LocalDate.of(2026, 10, 12), null, expenseAccount, emptyList(),
     )
 
     @Test
